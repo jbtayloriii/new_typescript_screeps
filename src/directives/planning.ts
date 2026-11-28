@@ -3,6 +3,7 @@ import { Intent } from "intents/types";
 import {
     attackingHostiles, HOME_DEFENSE_CANCEL_COOLDOWN, homeDefenseNeed, homeThreats, maxThreat, threatParts,
 } from "military/home_defense";
+import { hostileSafeModeEnd } from "military/safe_mode";
 import { WorldSnapshot } from "snapshot/world";
 import { chooseNewRemoteRooms, remoteBlocker } from "tasks/remote_selection";
 import { roomLinearDistance } from "utils/room_names";
@@ -84,6 +85,9 @@ export function autoDefendSize(room: { hostileCombatCreeps: number, invaderCores
  *    directive for itself (see `military/home_defense.ts`), whose squad spawns ahead of most of
  *    the economy. While attackers are there, it records when they were last seen and grows (never
  *    shrinks) to the threat.
+ * 8. Safe mode: an active attack or remote defend directive whose target room is in another
+ *    player's safe mode says so in its reason, with an alert when the hold starts and ends. The
+ *    squad itself holds back (see `military/squad_task.ts`).
  */
 export function planDirectives(input: DirectivePlanInput): DirectiveChanges {
     const { world, intel } = input;
@@ -252,8 +256,32 @@ export function planDirectives(input: DirectivePlanInput): DirectiveChanges {
         }
     }
 
+    // 8. Attacks (and defense of rooms other than the base) held by the target's safe mode.
+    for (const d of live) {
+        if (ending.has(d.id) || d.status !== 'active' || (d.type !== 'attack' && d.type !== 'defend') || d.targetRoom === d.baseRoomName) {
+            continue;
+        }
+        const safeModeEnd = hostileSafeModeEnd(d.targetRoom, world, intel);
+        const held = d.reason?.startsWith(SAFE_MODE_HOLD) ?? false;
+        if (safeModeEnd !== undefined) {
+            const reason = `${SAFE_MODE_HOLD} ${safeModeEnd}`;
+            if (d.reason !== reason) {
+                update.push({ id: d.id, patch: { reason } });
+            }
+            if (!held) {
+                alerts.push(`[${d.targetRoom}] ${d.type} ${d.id} on hold: safe mode until tick ${safeModeEnd}`);
+            }
+        } else if (held) {
+            update.push({ id: d.id, patch: { reason: undefined } });
+            alerts.push(`[${d.targetRoom}] ${d.type} ${d.id} resuming: safe mode is over`);
+        }
+    }
+
     return { create, update, end, intents, handoffs, alerts };
 }
+
+/** Start of the reason on a military directive held by its target's safe mode (for `cmd.list`). */
+export const SAFE_MODE_HOLD = 'on hold: target in safe mode until tick';
 
 /** Why a directive is finished (met or impossible), or null if it should keep going. */
 function finishedReason(d: Directive, input: DirectivePlanInput): string | null {

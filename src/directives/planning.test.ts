@@ -1,5 +1,5 @@
 import { describe, expect, test } from '@jest/globals';
-import { autoDefendSize, BaseSummary, DEFEND_CLEAR_TICKS, DirectivePlanInput, MAX_DIRECTIVE_DISTANCE, MILITARY_MIN_CAPACITY, planDirectives } from './planning';
+import { autoDefendSize, BaseSummary, DEFEND_CLEAR_TICKS, DirectivePlanInput, MAX_DIRECTIVE_DISTANCE, MILITARY_MIN_CAPACITY, planDirectives, SAFE_MODE_HOLD } from './planning';
 import { Directive } from './types';
 import { aRoom } from 'testing/builders/room_snapshot_builder';
 import { worldOf, WorldOptions } from 'testing/builders/world';
@@ -291,5 +291,29 @@ describe('planDirectives: home defense against players', () => {
         const cancelled = homeDefense({ status: 'cancelled', endedAt: 95 });
         expect(planDirectives(input({ world: attacked(100), directives: [cancelled] })).create).toEqual([]);
         expect(planDirectives(input({ world: attacked(95 + HOME_DEFENSE_CANCEL_COOLDOWN), directives: [cancelled] })).create).toHaveLength(1);
+    });
+});
+
+describe('planDirectives: target in safe mode', () => {
+    const attack = (reason?: string) => directive({ id: 'd1', type: 'attack', targetRoom: 'W2N1', status: 'active', baseRoomName: 'W1N1', reason });
+    const safeModed = (safeModeEnd: number) => ({ W2N1: intel({ lastSeen: 50, hostileStructures: 3, controller: { x: 5, y: 5, level: 2, owner: 'them', safeModeEnd } }) });
+
+    test('an active attack is marked on hold, with one alert when the hold starts', () => {
+        const changes = planDirectives(input({ directives: [attack()], intel: safeModed(5000) }));
+        expect(changes.update).toEqual([{ id: 'd1', patch: { reason: `${SAFE_MODE_HOLD} 5000` } }]);
+        expect(changes.alerts).toEqual(['[W2N1] attack d1 on hold: safe mode until tick 5000']);
+        const again = planDirectives(input({ directives: [attack(`${SAFE_MODE_HOLD} 5000`)], intel: safeModed(5000) }));
+        expect(again.update).toEqual([]);
+        expect(again.alerts).toEqual([]);
+    });
+
+    test('the hold is cleared once safe mode is over', () => {
+        const changes = planDirectives(input({ directives: [attack(`${SAFE_MODE_HOLD} 90`)], intel: safeModed(90) }));
+        expect(changes.update).toEqual([{ id: 'd1', patch: { reason: undefined } }]);
+        expect(changes.alerts).toEqual(['[W2N1] attack d1 resuming: safe mode is over']);
+    });
+
+    test('other reasons are left alone', () => {
+        expect(planDirectives(input({ directives: [attack('something else')], intel: safeModed(90) })).update).toEqual([]);
     });
 });

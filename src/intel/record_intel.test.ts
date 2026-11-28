@@ -34,6 +34,15 @@ describe('recordIntel', () => {
     });
 });
 
+describe('recordIntel: safe mode', () => {
+    test('records when another player\'s safe mode ends', () => {
+        const room = aRoom('W1N2').withTick(500).withRcl(2, { my: false, owner: 'them', safeMode: 1200 }).build();
+        expect(recordIntel(room, undefined).controller?.safeModeEnd).toBe(1700);
+        expect(recordIntel(aRoom('W1N2').withTick(500).withRcl(2, { my: false, owner: 'them' }).build(), undefined).controller?.safeModeEnd)
+            .toBeUndefined();
+    });
+});
+
 describe('roomsNeedingIntel', () => {
     test('visible rooms with missing or outdated intel', () => {
         const tick = 1000;

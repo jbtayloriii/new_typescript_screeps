@@ -2,6 +2,8 @@ import { describe, expect, test } from '@jest/globals';
 import { chooseLeader, currentSquadState, nextSquadState, RALLY_TIMEOUT, rallyPoint, squadHealth, squadTask } from './squad_task';
 import { FORMING_SQUAD_PRIORITY, SquadState, SQUAD_BODIES, MISSION_PRIORITY } from './squads';
 import { HOME_DEFENSE_PRIORITY } from './home_defense';
+import { SAFE_MODE_SPAWN_LEAD } from './safe_mode';
+import { RoomIntel } from 'intel/types';
 import { aRoom, RoomSnapshotBuilder } from 'testing/builders/room_snapshot_builder';
 import { aTaskContext } from 'testing/builders/context';
 import { worldOf } from 'testing/builders/world';
@@ -21,12 +23,13 @@ function homeWith(build: (b: RoomSnapshotBuilder) => RoomSnapshotBuilder = b => 
     return build(aRoom('W1N1').withEnergy(800, 800).withSpawn(10, 10)).build();
 }
 
-function ctx(home: RoomSnapshot, opts: { rooms?: RoomSnapshot[], creeps?: readonly MyCreepSnapshot[], d?: Directive, baseTasks?: TaskMemory[] } = {}) {
+function ctx(home: RoomSnapshot, opts: { rooms?: RoomSnapshot[], creeps?: readonly MyCreepSnapshot[], d?: Directive, baseTasks?: TaskMemory[], intel?: { [room: string]: RoomIntel } } = {}) {
     return aTaskContext(home, {
         world: worldOf([home, ...(opts.rooms ?? [])]),
         creeps: opts.creeps ?? home.creepsPresent,
         directives: { d1: opts.d ?? directive() },
         baseTasks: opts.baseTasks,
+        intel: opts.intel,
     });
 }
 
@@ -199,5 +202,44 @@ describe('home defense squads', () => {
         const home = homeWith(b => b.withMyCreep('a', 30, 30, member('ranged')));
         const intents = squadTask.decide(remoteTask, ctx(home, { d: directive({ type: 'defend', size: 2 }) }));
         expect(intents).toContainEqual({ kind: 'setCreepMemory', creepName: 'a', patch: { state: SquadState.RALLY } });
+    });
+});
+
+describe('target in safe mode', () => {
+    const safeModeIntel = (safeModeEnd: number): { [room: string]: RoomIntel } => ({
+        W2N1: { lastSeen: 1, sources: [], keeperLairs: 0, hostileCombatCreeps: 0, controller: { x: 25, y: 25, level: 2, owner: 'them', safeModeEnd } },
+    });
+    // aRoom's default tick is the world tick.
+    const tick = homeWith().tick;
+
+    test('spawns nothing until SAFE_MODE_SPAWN_LEAD ticks of it are left', () => {
+        expect(squadTask.getSpawnRequests(task, ctx(homeWith(), { intel: safeModeIntel(tick + SAFE_MODE_SPAWN_LEAD + 1) }))).toEqual([]);
+        expect(squadTask.getSpawnRequests(task, ctx(homeWith(), { intel: safeModeIntel(tick + SAFE_MODE_SPAWN_LEAD) }))).toHaveLength(2);
+        expect(squadTask.getSpawnRequests(task, ctx(homeWith(), { intel: safeModeIntel(tick) }))).toHaveLength(2);
+    });
+
+    test('a complete squad waits at the rally point instead of moving out', () => {
+        const ready = homeWith(b => b.withMyCreep('a', 11, 11, member('melee', SquadState.RALLY)).withMyCreep('b', 13, 13, member('healer', SquadState.RALLY)));
+        const intents = squadTask.decide(task, ctx(ready, { intel: safeModeIntel(tick + 100) }));
+        expect(intents.some(i => i.kind === 'setCreepMemory')).toBe(false);
+        expect(intents.some(i => i.kind === 'move' && i.target.roomName === 'W2N1')).toBe(false);
+    });
+
+    test('members in the target room come back as soon as safe mode is seen', () => {
+        const target = aRoom('W2N1').withRcl(2, { my: false, owner: 'them', safeMode: 20000 })
+            .withStructure(STRUCTURE_SPAWN, 20, 20, { owner: 'other' })
+            .withMyCreep('a', 19, 19, member('melee', SquadState.ENGAGE)).build();
+        const intents = squadTask.decide(task, ctx(homeWith(), { rooms: [target], creeps: target.creepsPresent, d: directive({ size: 1 }) }));
+        expect(intents).toContainEqual({ kind: 'setCreepMemory', creepName: 'a', patch: { state: SquadState.RALLY } });
+        expect(intents).toContainEqual({ kind: 'move', creepName: 'a', target: { x: 10, y: 10, roomName: 'W1N1' }, range: 3 });
+        expect(intents.some(i => i.kind === 'attack')).toBe(false);
+    });
+
+    test('home defense and escorts are not held', () => {
+        const homeTask: SquadTaskMemory = { ...task, mission: 'defend', targetRoom: 'W1N1' };
+        const home = homeWith(b => b.withRcl(3, { safeMode: 1000 }));
+        expect(squadTask.getSpawnRequests(homeTask, ctx(home, { d: directive({ type: 'defend', targetRoom: 'W1N1' }) }))).not.toEqual([]);
+        const escort: SquadTaskMemory = { ...task, mission: 'escort' };
+        expect(squadTask.getSpawnRequests(escort, ctx(homeWith(), { d: directive({ type: 'escort' }), intel: safeModeIntel(tick + 5000) }))).not.toEqual([]);
     });
 });

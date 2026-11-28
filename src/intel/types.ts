@@ -14,6 +14,8 @@ export interface RoomIntel {
         readonly reservedBy?: string;
         /** Tick the reservation ends. */
         readonly reservationEnd?: number;
+        /** Tick the owner's safe mode ends, if it was on when last seen. */
+        readonly safeModeEnd?: number;
     };
     readonly keeperLairs: number;
     /** Invader cores (NPC structures that reserve rooms and spawn defenders). */

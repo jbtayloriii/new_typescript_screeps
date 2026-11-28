@@ -4,6 +4,7 @@ import { MyCreepSnapshot, Pos, RoomSnapshot } from "snapshot/types";
 import { SpawnRequest, SquadTaskMemory, TaskContext, TaskDefinition } from "tasks/types";
 import { chooseTarget, CombatRole, CombatTarget, decideCombat, StructureTargets } from "./combat";
 import { enemyProfile, HOME_DEFENSE_PRIORITY } from "./home_defense";
+import { hostileSafeModeEnd, SAFE_MODE_SPAWN_LEAD } from "./safe_mode";
 import {
     DEFAULT_SQUAD_SIZE, FORMING_SQUAD_PRIORITY, homeDefenseComposition, Mission, MISSION_PRIORITY, RETREAT_BELOW, RETREAT_RECOVER, SQUAD_BODIES,
     squadComposition, SquadState,
@@ -46,6 +47,17 @@ export function chooseLeader(members: readonly MyCreepSnapshot[]): MyCreepSnapsh
 /** True for a squad defending its own base's room (see `military/home_defense.ts`). */
 export function isHomeDefense(task: SquadTaskMemory, ctx: TaskContext): boolean {
     return task.mission === 'defend' && task.targetRoom === ctx.home.name;
+}
+
+/**
+ * The tick the target room's safe mode ends, if it's on and holds this squad back. Escorts guard
+ * creeps rather than a room, and home defense fights in our own room, so neither is held.
+ */
+export function safeModeHold(task: SquadTaskMemory, ctx: TaskContext): number | undefined {
+    if (task.mission === 'escort' || isHomeDefense(task, ctx)) {
+        return undefined;
+    }
+    return hostileSafeModeEnd(task.targetRoom, ctx.world, ctx.intel);
 }
 
 /** The roles a squad wants. Home defense counters the attackers seen (see `enemyProfile`). */
@@ -175,6 +187,10 @@ function targetFor(member: MyCreepSnapshot, task: SquadTaskMemory, ctx: TaskCont
  * forming squad at FORMING_SQUAD_PRIORITY. If the squad is still incomplete after RALLY_TIMEOUT,
  * it moves out with what it has (see `nextSquadState`).
  *
+ * While the target room is in another player's safe mode, our creeps there can't attack or heal,
+ * so the squad stays at (or goes back to) the rally point, and spawns nothing until
+ * SAFE_MODE_SPAWN_LEAD ticks of it are left. Once it ends the squad moves out as usual.
+ *
  * Home defense (a defend directive for the base's own room) differs: it spawns at
  * HOME_DEFENSE_PRIORITY (the first defender with the energy available now), counters the
  * attackers seen (`homeDefenseComposition`), and skips the rally, so each defender fights as it
@@ -184,6 +200,10 @@ export const squadTask: TaskDefinition<SquadTaskMemory> = {
     getSpawnRequests(task, ctx) {
         const directive = ctx.directives[task.directiveId];
         if (!directive || directive.status !== 'active') {
+            return [];
+        }
+        const held = safeModeHold(task, ctx);
+        if (held !== undefined && held - ctx.world.tick > SAFE_MODE_SPAWN_LEAD) {
             return [];
         }
         const home = isHomeDefense(task, ctx);
@@ -220,7 +240,9 @@ export const squadTask: TaskDefinition<SquadTaskMemory> = {
         const wanted = rolesFor(task, ctx).length;
         const rally = rallyPoint(ctx.home);
         const state = currentSquadState(members);
-        const next = nextSquadState(state, ctx.creeps, wanted, rally, !isHomeDefense(task, ctx));
+        // Held by the target's safe mode: wait at the rally point (members already out come back).
+        const next = safeModeHold(task, ctx) !== undefined ? SquadState.RALLY
+            : nextSquadState(state, ctx.creeps, wanted, rally, !isHomeDefense(task, ctx));
         for (const m of ctx.creeps) {
             // New members (no state yet) join the squad's state, so reinforcements go straight to it.
             if (m.memory.state !== next) {

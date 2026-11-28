@@ -282,6 +282,12 @@ base room.
       88 (above most of the economy, below miners and haulers); after 500 ticks at the rally an
       incomplete squad (at least half) moves out anyway (2026-11-27). **Simpler than planned:** no fixed formations
       (e.g. 2×2 quads); follow-the-leader with cohesion waits instead.
+- [x] Enemy safe mode (`military/safe_mode.ts`, 2026-11-28): the first attack on W12S15 (shard1)
+      lost 11 creeps, about 23,000 energy, without doing any damage, because the owner turned on
+      safe mode as the squad arrived. Intel now records when another player's safe mode ends.
+      Attack and remote defend squads whose target is in safe mode wait at the rally point
+      (members already there come back) and spawn nothing until 300 ticks of it are left; the
+      directive's reason in `cmd.list` says until when, with an alert when the hold starts and ends.
 - [x] Pure engagement logic (`military/combat.ts`): target tiers (healers → ranged → melee →
       others; then cores/towers → spawns → extensions → other structures), per-mission structure
       rules, melee/ranged/healer actions including mass attack and ranged heal.
