@@ -7,6 +7,8 @@ import { DirectivePlanInput } from "./planning";
 import { FULL_EXTENSION_STAMPS } from "./spawn_position";
 import { summarizeLayout } from "visuals/layout_overlay";
 import { VISUALS_DURATION } from "visuals/settings";
+import { JournalEvent } from "journal/types";
+import { formatEvent } from "journal/journal";
 
 /**
  * Console commands, installed as the global `cmd` (see main.ts). Each returns a message for the
@@ -18,6 +20,7 @@ import { VISUALS_DURATION } from "visuals/settings";
  *   cmd.list() / cmd.list(true)           active directives / including finished ones
  *   cmd.cancel('d3')                      cancel a directive
  *   cmd.layout('W1N1')                    print a base's planned layout and show it in the room
+ *   cmd.journal(20, 'W12S15')             the last 20 journal events, for one room
  */
 export interface Commands {
     help(): string;
@@ -31,6 +34,7 @@ export interface Commands {
     defend(room: RoomName, opts?: { base?: RoomName, size?: number }): string;
     escort(directiveId: string, opts?: { size?: number }): string;
     layout(room: RoomName, mode?: 'off'): string;
+    journal(count?: number, room?: RoomName): string;
 }
 
 export const HELP = `Directives (empire-level goals):
@@ -45,6 +49,7 @@ export const HELP = `Directives (empire-level goals):
   cmd.list(includeEnded?)              list directives
   cmd.cancel(id)                       cancel a directive
   cmd.layout(room, 'off'?)             print a base's layout and warnings; show it in the room
+  cmd.journal(count?, room?)           the last journal events (attacks, defenses, claims), default 20
 Flags: yellow = remote mine, white = scout, purple = claim (spawn on the flag). Remove the flag to cancel.
 
 Visuals (HUD, switches off after 200 ticks):
@@ -90,12 +95,14 @@ export function formatClaimAssessment(room: RoomName, baseRoomName: RoomName, a:
  * `getBuilt` returns "x_y_structureType" for every structure and construction site in a room, or
  * undefined without vision. It's only used for `cmd.layout`'s built/planned counts.
  * `getPlanInput` gives what the empire planner sees this tick, for `cmd.evaluate`.
+ * `getJournal` gives the event journal, oldest first, for `cmd.journal`.
  */
 export function createCommands(
     getMemory: () => Memory,
     getTick: () => number,
     getBuilt: (room: RoomName) => ReadonlySet<string> | undefined = () => undefined,
-    getPlanInput?: () => DirectivePlanInput): Commands {
+    getPlanInput?: () => DirectivePlanInput,
+    getJournal: () => readonly JournalEvent[] = () => getMemory().journal?.pending ?? []): Commands {
     const store = () => new DirectiveStore(getMemory());
 
     function addDirective(
@@ -192,6 +199,11 @@ export function createCommands(
             }
             memory.visuals[room] = { panels: [...others, 'layout'], until: getTick() + VISUALS_DURATION };
             return `${summarizeLayout(room, base, getBuilt(room))}\nLayout overlay on in ${room} for ${VISUALS_DURATION} ticks (cmd.layout('${room}', 'off') to hide).`;
+        },
+
+        journal(count = 20, room) {
+            const events = getJournal().filter(e => room === undefined || e.room === room).slice(-count);
+            return events.length === 0 ? 'No journal events.' : events.map(formatEvent).join('\n');
         },
 
         attack: (room, opts = {}) => addDirective('attack', room, opts.base, undefined, { size: opts.size }),

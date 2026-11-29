@@ -95,7 +95,8 @@ describe('executeIntents', () => {
 
     test('activates safe mode and logs why', () => {
         const log = { lastReportedDate: -1, infoMessages: [] as string[], warningMessages: [] as string[] };
-        mockGlobal<Memory>('Memory', { log });
+        const journal = { pending: [] };
+        mockGlobal<Memory>('Memory', { log, journal });
         (Game as { time: number }).time = 500;
         objects['ctrl'] = mockInstanceOf<StructureController>({
             id: 'ctrl', activateSafeMode: () => OK, room: mockInstanceOf<Room>({ name: 'W1N1' }),
@@ -104,6 +105,15 @@ describe('executeIntents', () => {
         expect(executeIntents([intent])[0].code).toBe(OK);
         expect((objects['ctrl'] as StructureController).activateSafeMode).toHaveBeenCalled();
         expect(Memory.log.warningMessages).toEqual(['500 - [W1N1] safe mode activated: spawn under attack']);
+        expect(Memory.journal.pending).toEqual([{ tick: 500, kind: 'safeModeActivated', room: 'W1N1', note: 'spawn under attack' }]);
+    });
+
+    test('records journal events', () => {
+        const journal = { pending: [] };
+        mockGlobal<Memory>('Memory', { journal });
+        const event = { tick: 7, kind: 'squadArrived', room: 'W2N1', directive: 'd1' } as const;
+        expect(executeIntents([{ kind: 'recordEvent', event }])[0].code).toBe(OK);
+        expect(Memory.journal.pending).toEqual([event]);
     });
 
     test('claims controllers and removes flags', () => {

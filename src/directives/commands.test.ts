@@ -141,4 +141,14 @@ describe('formatDirective for claims', () => {
         };
         expect(formatDirective(d)).toBe('d7 claim W2N3 [active] from W1N1 (manual) building spawn 24,9 42%');
     });
+
+    test('journal: the last events, optionally for one room', () => {
+        const { cmd } = setup();
+        expect(cmd.journal()).toBe('No journal events.');
+        cmd.attack('W2N1', { base: 'W1N1' });
+        cmd.claim('W3N1');
+        expect(cmd.journal()).toBe('100 directiveCreated W2N1 d0 from W1N1 - attack (manual)\n100 directiveCreated W3N1 d1 - claim (manual)');
+        expect(cmd.journal(1)).toBe('100 directiveCreated W3N1 d1 - claim (manual)');
+        expect(cmd.journal(20, 'W2N1')).toBe('100 directiveCreated W2N1 d0 from W1N1 - attack (manual)');
+    });
 });

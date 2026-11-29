@@ -119,6 +119,12 @@ The empire is split into these pieces:
   safe mode) while hostiles that can damage structures are in the room. Activations are logged
   to `Memory.log` with the reason.
 
+- **Event journal** ([journal/](journal/)): major events (attack, defend, escort and claim
+  directives starting and ending, claim phases, squads moving out, retreating and arriving,
+  safe modes, structures lost while defending a base) are kept in memory segment 90, so scripts
+  can find and save the room history for them. Pure code records them with `recordEvent` intents.
+  `cmd.journal(count, room)` shows them. See [docs/EVENT_JOURNAL.md](../docs/EVENT_JOURNAL.md).
+
 - **Base survey** ([base/survey.ts](base/survey.ts)): measures things that need game APIs once and
   saves them in `BaseMemory`: path lengths from the spawn to each source and each remote source
   (for hauler counts and miner replacement timing), the controller container's tile, and a road
@@ -247,7 +253,7 @@ Room ──► buildRoomSnapshot ──► RoomSnapshot ──► decide (pure) 
   all my creeps, in every room. [snapshot/queries.ts](snapshot/queries.ts) has helpers like
   `getRange` and `findClosestByRange`. Add fields to the snapshot as decision logic needs them.
 - **Intents** ([intents/](intents/)): plain descriptions of actions (`harvest`, `move`, `spawn`,
-  `recycle`, `towerAttack`, `createConstructionSite`, `setCreepMemory`, ...) that reference
+  `recycle`, `towerAttack`, `createConstructionSite`, `setCreepMemory`, `recordEvent`, ...) that reference
   objects by ID or creep name. `executeIntents` is the only code that calls the game's action
   APIs or writes creep memory. `actOrApproach` returns the action if the creep is in range, and
   otherwise a move toward the target. Failed intents are logged as one summary line per base per
@@ -289,6 +295,7 @@ Each tick:
          ones.
    3. **Execute** all intents with a single `executeIntents` call, and save the base's memory
       changes.
+7. Write queued journal events to memory segment 90 (`flushJournal`).
 
 ## Memory
 
@@ -305,12 +312,13 @@ in Memory must survive `JSON.stringify` (no `Map`, `Set` or class instances).
 - `nextTaskId`: counter for unique task names.
 - `creeps[name]`: `taskName` (its task), `baseRoomName` (its base), and task state: `state`
   (gathering/working), `targetId` (what it's currently working on), `role` (miner/hauler, for
-  remote mining) and `targetRoom` (for scouts).
+  remote mining), `targetRoom` (for scouts) and `arrived` (squad members that reached the target room).
 - `intel[roomName]`: what we know about rooms we've seen (see [intel/types.ts](intel/types.ts)),
   including Invader cores, hostile structures and who owns the hostile creeps.
 - `visuals[roomName]`: rooms with the HUD on: `{ panels, until }`.
 - `directives[id]`, `nextDirectiveId`: empire-level goals (see [directives/types.ts](directives/types.ts)).
   Done directives are deleted after 5000 ticks, cancelled ones after 50000.
+- `journal`: `pending` journal events not yet written to memory segment 90 (see below).
 - `log`: buffered log lines for `Logger`.
 
 ## Testing

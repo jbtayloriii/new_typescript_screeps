@@ -19,6 +19,8 @@ The live ones use the token in `screeps.json` (the `main` entry). Downloading hi
 | `fetch-room.js <room> [--shard]` | Controller (owner, reservation, safe mode), sources, mineral, objects by owner, room status. `--energy`: containers/storage near sources, dropped energy, our creeps. `--walls`: constructed walls by edge. `--neighbors`: status of the four adjacent rooms. `--save <file>` keeps the raw response; `--file <file>` reads one instead of fetching. |
 | `fetch-memory.js [path] [--shard] [--out file]` | Memory (or e.g. `rooms.W1N1`), with the tick it was read at. |
 | `fetch-history.js <room> (<from> <to> \| --last <ticks>) [--shard] [--out dir]` | Downloads 100-tick history chunks, by default into `data/recordings/history/<shard>/<room>/` (git-ignored). Skips chunks already there; lists missing (404) and failed ones. History goes back about 36 hours, and the newest chunk is 1-2 chunks behind the current tick. |
+| `list-events.js [--shard] [--room] [--directive] [--kind] [--limit] [--json]` | The bot's event journal (attacks, defenses, claims) from memory segment 90, newest last. See [docs/EVENT_JOURNAL.md](../docs/EVENT_JOURNAL.md). |
+| `capture-event.js <directive> [--shard]`, or `--room <room> --from <tick> --to <tick> [--base] [--kind] [--task]` | Saves one event to `data/recordings/events/<shard>/<date>_<room>_<kind>[_<id>]/`: history for the target, the base and every room the creeps passed through, terrain, the directive, its journal events and reports. |
 
 ### Analyzing history
 
@@ -46,6 +48,9 @@ node scripts/history-timeline.js W11S14 --shard shard1
 - `lib/screeps-api.js`: `get(endpoint, params)` with the token and rate-limit retries,
   `getMemory`, `getTime`, `myUserId()` (from `SCREEPS_USER_ID`, else cached in `scripts/.cache/`,
   else the API) and room-name helpers.
+- `lib/download.js`: `downloadChunks({ shard, room, from, to, out })`, used by `fetch-history.js`
+  and `capture-event.js`. A 404 counts as missing, not failed.
+- `lib/journal.js`: `getJournal(shard)` reads the journal segment plus `Memory.journal.pending`.
 - `lib/history.js`: `replay(dir)` rebuilds the room tick by tick and reports what changed
   (`before`/`after`/`diff`) on each tick. It treats objects missing from a chunk's first tick as
   gone, except ones the server re-sends a few ticks later. See the history notes in

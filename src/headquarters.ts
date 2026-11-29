@@ -10,6 +10,8 @@ import { getMyStructures } from "snapshot/queries";
 import { homeThreats } from "military/home_defense";
 import { Intent } from "intents/types";
 import { pruneVisuals } from "visuals/settings";
+import { DestroyedEvent, hostileSafeModeEvents, recordEvent, structuresLostEvents } from "journal/journal";
+import { isEnded } from "directives/types";
 
 /** Top-level singleton: creates a Base for each owned room and runs each base every tick. */
 export class Headquarters {
@@ -43,12 +45,14 @@ export class Headquarters {
 
   public run(world: WorldSnapshot): void {
     // Record intel first, so this tick's decisions (e.g. a scout picking its next room) see it.
+    const intelBefore = { ...Memory.intel };
     for (const roomName of roomsNeedingIntel(world, Memory.intel)) {
       Memory.intel[roomName] = recordIntel(world.getRoom(roomName)!, Memory.intel[roomName]);
     }
 
     // Empire-level goals: flags, finishing, base assignment and automatic remote mining.
     const store = new DirectiveStore(Memory);
+    this.journalWorldEvents(world, store, intelBefore);
     const changes = planDirectives(this.planInput(world));
     store.apply(changes, world.tick);
     for (const alert of changes.alerts ?? []) {
@@ -79,6 +83,25 @@ export class Headquarters {
     executeIntents(rehomed.map(({ creep, baseRoomName }) =>
       ({ kind: 'setCreepMemory', creepName: creep.name, patch: { baseRoomName } })));
     tickEachBase(this.bases, (base, roomName) => base.tick(world, byBase.get(roomName) ?? []));
+  }
+
+  /** Journals hostile safe modes on our targets, and our structures lost while defending a base's own room. */
+  private journalWorldEvents(world: WorldSnapshot, store: DirectiveStore, intelBefore: typeof Memory.intel): void {
+    const directives = store.all();
+    for (const event of hostileSafeModeEvents(intelBefore, Memory.intel, directives, world.tick, world.myUsername)) {
+      recordEvent(Memory, event);
+    }
+    for (const d of directives) {
+      if (d.type !== 'defend' || isEnded(d) || d.targetRoom !== d.baseRoomName) {
+        continue;
+      }
+      const room = Game.rooms[d.targetRoom];
+      if (room) {
+        for (const event of structuresLostEvents(room.getEventLog() as DestroyedEvent[], d, world.tick)) {
+          recordEvent(Memory, event);
+        }
+      }
+    }
   }
 
   /** True once a miner (a mine task creep without CARRY) works one of the base's sources. */

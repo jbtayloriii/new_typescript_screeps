@@ -1,4 +1,5 @@
 import { Pos } from "snapshot/types";
+import { JournalEvent } from "journal/types";
 
 /**
  * Intents are plain-data descriptions of game actions. Decision logic returns intents, and
@@ -90,8 +91,12 @@ export type ActivateSafeModeIntent = { kind: 'activateSafeMode'; controllerId: I
 /** Removes a flag, e.g. once its directive is done. */
 export type RemoveFlagIntent = { kind: 'removeFlag'; flagName: string };
 
+/** Adds an event to the event journal (see journal/). Always succeeds. */
+export type RecordEventIntent = { kind: 'recordEvent'; event: JournalEvent };
+
 export type Intent =
     | ActivateSafeModeIntent
+    | RecordEventIntent
     | RemoveFlagIntent
     | CreepIntent
     | SpawnIntent

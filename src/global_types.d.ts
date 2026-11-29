@@ -2,6 +2,7 @@ import { TaskMemory } from "tasks/types";
 import { RoomIntel } from "intel/types";
 import { Directive } from "directives/types";
 import { VisualSettings } from "visuals/types";
+import { JournalMemory } from "journal/types";
 
 /** A string that is of type "x_y", e.g. "33_4" */
 type CoordinateString = string;
@@ -39,6 +40,8 @@ declare global {
     nextDirectiveId: number;
     // Rooms with the HUD on (see visuals/ and docs/VISUALS.md)
     visuals: { [roomName: string]: VisualSettings };
+    // Major events waiting to be written to the journal segment (see journal/)
+    journal: JournalMemory;
 
     log: LogMemory;
   }
@@ -102,6 +105,9 @@ declare global {
      * base (unlike the fields above), so the parent base can count its helpers there.
      */
     helperFor?: string;
+
+    /** Squad members: set once the creep has reached the squad's target room (see journal/). */
+    arrived?: boolean;
   }
 
   /** A road route, compactly: per room, tile indexes (y * 50 + x). */

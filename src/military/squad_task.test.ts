@@ -10,6 +10,7 @@ import { worldOf } from 'testing/builders/world';
 import { Directive } from 'directives/types';
 import { MyCreepSnapshot, RoomSnapshot } from 'snapshot/types';
 import { SquadTaskMemory, TaskMemory } from 'tasks/types';
+import { Intent } from 'intents/types';
 
 const task: SquadTaskMemory = { name: 'sq', roomName: 'W1N1', type: 'squad', mission: 'attack', targetRoom: 'W2N1', directiveId: 'd1' };
 const directive = (overrides: Partial<Directive> = {}): Directive => ({
@@ -241,5 +242,55 @@ describe('target in safe mode', () => {
         expect(squadTask.getSpawnRequests(homeTask, ctx(home, { d: directive({ type: 'defend', targetRoom: 'W1N1' }) }))).not.toEqual([]);
         const escort: SquadTaskMemory = { ...task, mission: 'escort' };
         expect(squadTask.getSpawnRequests(escort, ctx(homeWith(), { d: directive({ type: 'escort' }), intel: safeModeIntel(tick + 5000) }))).not.toEqual([]);
+    });
+});
+
+describe('squad journal events', () => {
+    const recorded = (intents: readonly Intent[]) => intents.flatMap(i => i.kind === 'recordEvent' ? [i.event] : []);
+
+    test('moving out, retreating and recovering are journaled with the squad and directive', () => {
+        const ready = homeWith(b => b.withMyCreep('a', 11, 11, member('melee', SquadState.RALLY)).withMyCreep('b', 13, 13, member('healer', SquadState.RALLY)));
+        expect(recorded(squadTask.decide(task, ctx(ready)))).toEqual([expect.objectContaining({
+            kind: 'squadEngage', room: 'W2N1', directive: 'd1', base: 'W1N1', task: 'sq', note: 'attack with 2 of 2 members',
+        })]);
+
+        const hurt = aRoom('W3N1').withMyCreep('a', 20, 20, { ...member('melee', SquadState.ENGAGE), hits: 50, hitsMax: 300 }).build();
+        expect(recorded(squadTask.decide(task, ctx(homeWith(), { rooms: [hurt], creeps: hurt.creepsPresent, d: directive({ size: 1 }) }))))
+            .toEqual([expect.objectContaining({ kind: 'squadRetreat', note: '17% health, 1 members' })]);
+
+        const healed = homeWith(b => b.withMyCreep('a', 11, 11, member('melee', SquadState.RETREAT)));
+        expect(recorded(squadTask.decide(task, ctx(healed, { d: directive({ size: 1 }) }))))
+            .toEqual([expect.objectContaining({ kind: 'squadRecover', note: '100% health' })]);
+
+        // No change: nothing recorded.
+        const waiting = homeWith(b => b.withMyCreep('a', 30, 30, member('melee', SquadState.RALLY)));
+        expect(recorded(squadTask.decide(task, ctx(waiting)))).toEqual([]);
+    });
+
+    test('a recall by the target safe mode says until when', () => {
+        const target = aRoom('W2N1').withRcl(2, { my: false, owner: 'them', safeMode: 20000 })
+            .withMyCreep('a', 19, 19, member('melee', SquadState.ENGAGE)).build();
+        const events = recorded(squadTask.decide(task, ctx(homeWith(), { rooms: [target], creeps: target.creepsPresent, d: directive({ size: 1 }) })));
+        expect(events).toContainEqual(expect.objectContaining({ kind: 'squadRecall', note: expect.stringMatching(/^held by safe mode until \d+$/) }));
+    });
+
+    test('the first member to reach the target room is journaled once, and members are marked arrived', () => {
+        const target = aRoom('W2N1').withMyCreep('a', 19, 19, member('melee', SquadState.ENGAGE)).build();
+        const intents = squadTask.decide(task, ctx(homeWith(), { rooms: [target], creeps: target.creepsPresent, d: directive({ size: 1 }) }));
+        expect(recorded(intents)).toEqual([expect.objectContaining({ kind: 'squadArrived', note: '1 of 1 members, 100% health' })]);
+        expect(intents).toContainEqual({ kind: 'setCreepMemory', creepName: 'a', patch: { arrived: true } });
+
+        const already = aRoom('W2N1').withMyCreep('a', 19, 19, { memory: { ...member('melee', SquadState.ENGAGE).memory, arrived: true } })
+            .withMyCreep('b', 20, 20, member('melee', SquadState.ENGAGE)).build();
+        const later = squadTask.decide(task, ctx(homeWith(), { rooms: [already], creeps: already.creepsPresent, d: directive({ size: 2 }) }));
+        expect(recorded(later)).toEqual([]);
+        expect(later).toContainEqual({ kind: 'setCreepMemory', creepName: 'b', patch: { arrived: true } });
+    });
+
+    test('home defense records no arrival', () => {
+        const homeTask: SquadTaskMemory = { ...task, mission: 'defend', targetRoom: 'W1N1' };
+        const home = homeWith(b => b.withMyCreep('a', 11, 11, member('melee', SquadState.ENGAGE)));
+        const intents = squadTask.decide(homeTask, ctx(home, { d: directive({ type: 'defend', targetRoom: 'W1N1', size: 1 }) }));
+        expect(recorded(intents).some(e => e.kind === 'squadArrived')).toBe(false);
     });
 });

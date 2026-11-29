@@ -1,10 +1,9 @@
 // Downloads room-history chunks (100 ticks each) from the official server. No auth needed.
 // Chunks already on disk are skipped, so re-running extends a download.
-import fs from 'node:fs';
-import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { ROOM_NAME, exitWithUsage, getTime, historyUrl } from './lib/screeps-api.js';
+import { ROOM_NAME, exitWithUsage, getTime } from './lib/screeps-api.js';
 import { historyDir } from './lib/history.js';
+import { chunkTicks, downloadChunks } from './lib/download.js';
 
 const USAGE = `node scripts/fetch-history.js <room> (<fromTick> <toTick> | --last <ticks>)
     [--shard shard0] [--out <dir>] [--concurrency 2]
@@ -34,33 +33,9 @@ if (opts.last) {
 }
 
 const out = opts.out ?? historyDir(opts.shard, room);
-fs.mkdirSync(out, { recursive: true });
-
-const queue = [];
-for (let t = from; t <= to; t += 100) queue.push(t);
-const total = queue.length;
-const missing = [], failed = [];
-let saved = 0, skipped = 0;
-
-async function fetchChunk(tick) {
-  const file = path.join(out, `${room}_${tick}.json`);
-  if (fs.existsSync(file)) return skipped++;
-  for (let attempt = 0; attempt < 8; attempt++) {
-    const res = await fetch(historyUrl(opts.shard, room, tick));
-    if (res.status === 404) return missing.push(tick);
-    if (res.ok) {
-      fs.writeFileSync(file, await res.text());
-      return saved++;
-    }
-    await new Promise(r => setTimeout(r, 3000));
-  }
-  failed.push(tick);
-}
-
-console.log(`${room} on ${opts.shard}: ticks ${from}-${to + 99} (${total} chunks) -> ${out}`);
-await Promise.all(Array.from({ length: Number(opts.concurrency) }, async () => {
-  while (queue.length) await fetchChunk(queue.shift());
-}));
-console.log(`saved ${saved}, already had ${skipped}, missing (404) ${missing.length}, failed ${failed.length}`);
-if (missing.length) console.log(`missing: ${missing.join(' ')}`);
-if (failed.length) console.log(`failed: ${failed.join(' ')}`);
+const ticks = chunkTicks(from, to);
+console.log(`${room} on ${opts.shard}: ticks ${from}-${ticks.at(-1) + 99} (${ticks.length} chunks) -> ${out}`);
+const r = await downloadChunks({ shard: opts.shard, room, from, to, out, concurrency: opts.concurrency });
+console.log(`saved ${r.saved}, already had ${r.skipped}, missing (404) ${r.missing.length}, failed ${r.failed.length}`);
+if (r.missing.length) console.log(`missing: ${r.missing.join(' ')}`);
+if (r.failed.length) console.log(`failed: ${r.failed.join(' ')}`);

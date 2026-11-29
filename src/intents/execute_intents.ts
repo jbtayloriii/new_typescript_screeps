@@ -1,4 +1,5 @@
 import { Logger } from "logging/logger";
+import { recordEvent } from "journal/journal";
 import { Intent, IntentResult, IntentReturnCode } from "./types";
 
 /**
@@ -83,6 +84,9 @@ export function executeIntent(intent: Intent): IntentReturnCode {
             const result = controller.activateSafeMode();
             // Saved in Memory.log, so a lost base leaves a record of when and why.
             Logger.warning(`[${controller.room?.name}] safe mode ${result === OK ? 'activated' : `failed (${result})`}: ${intent.reason ?? 'no reason given'}`);
+            if (result === OK && controller.room) {
+                recordEvent(Memory, { tick: Game.time, kind: 'safeModeActivated', room: controller.room.name, note: intent.reason ?? 'no reason given' });
+            }
             return result;
         }
         case 'recycle': {
@@ -92,6 +96,9 @@ export function executeIntent(intent: Intent): IntentReturnCode {
             if (!creep) return ERR_INVALID_TARGET;
             return spawn.recycleCreep(creep);
         }
+        case 'recordEvent':
+            recordEvent(Memory, intent.event);
+            return OK;
         case 'setCreepMemory': {
             const memory = Memory.creeps[intent.creepName];
             if (!memory) return ERR_NOT_FOUND;

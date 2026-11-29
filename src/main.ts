@@ -8,6 +8,7 @@ import { createWorldSnapshot } from "snapshot/world";
 import { createCommands } from "directives/commands";
 import { createVisualsCommand } from "visuals/commands";
 import { builtStructureKeys } from "base/layout";
+import { flushJournal, readJournal } from "journal/journal";
 
 // Make sure to both initialize memory before looping over the HQ, but also to do so in the game loop
 console.log(`---Full object reset at ${Game.time}---`);
@@ -21,7 +22,8 @@ const globalHq = Headquarters.initialize();
     () => Memory,
     () => Game.time,
     room => Game.rooms[room] ? builtStructureKeys(Game.rooms[room]) : undefined,
-    () => globalHq.planInput(createWorldSnapshot())),
+    () => globalHq.planInput(createWorldSnapshot()),
+    () => readJournal(Memory, RawMemory)),
   visuals: createVisualsCommand(() => Memory, () => Game.time),
 };
 
@@ -39,5 +41,6 @@ export const loop = ErrorMapper.wrapLoop(() => {
   globalHq.setUpBases();
   globalHq.run(createWorldSnapshot());
 
-  // Logger.report();
+  // Last, so this tick's events are saved (see journal/).
+  flushJournal(Memory, RawMemory, Game.time);
 });

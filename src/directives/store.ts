@@ -1,12 +1,19 @@
 import { Directive, DirectiveSpec, isEnded } from "./types";
 import { DirectiveChanges } from "./planning";
+import { claimPhaseEvent, directiveCreatedEvent, directiveEndedEvent, isJournaled, recordEvent } from "journal/journal";
 
 /** Done directives are kept this long (for `cmd.list(true)`), cancelled ones longer (see below). */
 export const DONE_DIRECTIVE_TTL = 5000;
 /** Cancelled directives also stop the automatic planner recreating them, so they're kept longer. */
 export const CANCELLED_DIRECTIVE_TTL = 50000;
 
-/** Typed access to `Memory.directives`. Takes the Memory object so tests can pass a fake. */
+/**
+ * Typed access to `Memory.directives`. Takes the Memory object so tests can pass a fake.
+ *
+ * Attack, defend, escort and claim directives being created or ended, and claims changing phase,
+ * are recorded in the event journal (see journal/), whether the change came from the planner or
+ * the console.
+ */
 export class DirectiveStore {
     constructor(private readonly memory: Memory) { }
 
@@ -27,11 +34,14 @@ export class DirectiveStore {
             createdAt: tick,
         };
         this.memory.directives[directive.id] = directive;
+        if (isJournaled(directive.type)) {
+            recordEvent(this.memory, directiveCreatedEvent(directive, tick));
+        }
         return directive;
     }
 
     /** Merges changes into a directive. Keys set to undefined are removed. */
-    update(id: string, patch: Partial<Directive>): void {
+    update(id: string, patch: Partial<Directive>, tick?: number): void {
         const existing = this.memory.directives[id];
         if (!existing) {
             return;
@@ -43,16 +53,23 @@ export class DirectiveStore {
             }
         }
         this.memory.directives[id] = updated as unknown as Directive;
+        if (tick !== undefined && existing.type === 'claim' && 'phase' in patch && patch.phase !== existing.phase) {
+            recordEvent(this.memory, claimPhaseEvent(this.memory.directives[id], tick));
+        }
     }
 
     end(id: string, status: 'done' | 'cancelled', reason: string, tick: number): void {
+        const existing = this.memory.directives[id];
         this.update(id, { status, reason, endedAt: tick });
+        if (existing && !isEnded(existing) && isJournaled(existing.type)) {
+            recordEvent(this.memory, directiveEndedEvent(this.memory.directives[id], tick));
+        }
     }
 
     /** Saves the planner's changes: ends first, then updates, then new directives. */
     apply(changes: DirectiveChanges, tick: number): void {
         changes.end.forEach(e => this.end(e.id, e.status, e.reason, tick));
-        changes.update.forEach(u => this.update(u.id, u.patch));
+        changes.update.forEach(u => this.update(u.id, u.patch, tick));
         changes.create.forEach(spec => this.add(spec, tick));
     }
 

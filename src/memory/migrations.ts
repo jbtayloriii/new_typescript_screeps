@@ -115,6 +115,7 @@ function initializeDefaults(memory: Memory): void {
     memory.directives ??= {};
     memory.nextDirectiveId ??= 0;
     memory.visuals ??= {};
+    memory.journal ??= { pending: [] };
     memory.log ??= {
         lastReportedDate: -1,
         infoMessages: [],

@@ -1,4 +1,5 @@
 import { Intent } from "intents/types";
+import { JournalEvent, JournalEventKind } from "journal/types";
 import { getMyStructures, getRange } from "snapshot/queries";
 import { MyCreepSnapshot, Pos, RoomSnapshot } from "snapshot/types";
 import { SpawnRequest, SquadTaskMemory, TaskContext, TaskDefinition } from "tasks/types";
@@ -145,6 +146,42 @@ function escortedCreeps(task: SquadTaskMemory, ctx: TaskContext): MyCreepSnapsho
         .sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/**
+ * Journal events for this tick's squad changes (see journal/): a change of squad state, and the
+ * first member reaching the target room (not for home defense, which starts there). Members that
+ * reach it are marked `arrived`, so it's recorded once per squad.
+ */
+export function squadEvents(
+    task: SquadTaskMemory,
+    ctx: TaskContext,
+    state: SquadState,
+    next: SquadState,
+    members: readonly MyCreepSnapshot[],
+    wanted: number): Intent[] {
+    const intents: Intent[] = [];
+    const event = (kind: JournalEventKind, note: string): JournalEvent =>
+        ({ tick: ctx.world.tick, kind, room: task.targetRoom, directive: task.directiveId, base: ctx.home.name, task: task.name, note });
+    const health = `${Math.round(100 * squadHealth(members))}% health`;
+    if (state !== next) {
+        const ev = next === SquadState.ENGAGE && state === SquadState.RALLY ? event('squadEngage', `${task.mission} with ${members.length} of ${wanted} members`)
+            : next === SquadState.RETREAT ? event('squadRetreat', `${health}, ${members.length} members`)
+                : next === SquadState.ENGAGE ? event('squadRecover', health)
+                    : event('squadRecall', (() => {
+                        const held = safeModeHold(task, ctx);
+                        return held !== undefined ? `held by safe mode until ${held}` : 'back to the rally point';
+                    })());
+        intents.push({ kind: 'recordEvent', event: ev });
+    }
+    if (!isHomeDefense(task, ctx)) {
+        const reached = members.filter(m => m.pos.roomName === task.targetRoom && !m.memory.arrived);
+        if (reached.length > 0 && !ctx.creeps.some(c => c.memory.arrived)) {
+            intents.push({ kind: 'recordEvent', event: event('squadArrived', `${reached.length} of ${members.length} members, ${health}`) });
+        }
+        intents.push(...reached.map((m): Intent => ({ kind: 'setCreepMemory', creepName: m.name, patch: { arrived: true } })));
+    }
+    return intents;
+}
+
 const STRUCTURE_TARGETS: Record<Mission, StructureTargets> = {
     attack: 'all',
     defend: 'invaderCores',
@@ -249,6 +286,7 @@ export const squadTask: TaskDefinition<SquadTaskMemory> = {
                 intents.push({ kind: 'setCreepMemory', creepName: m.name, patch: { state: next } });
             }
         }
+        intents.push(...squadEvents(task, ctx, state, next, members, wanted));
 
         const leader = chooseLeader(members)!;
         const guarded = task.mission === 'escort' ? escortedCreeps(task, ctx) : [];

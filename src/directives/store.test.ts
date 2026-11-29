@@ -41,4 +41,26 @@ describe('DirectiveStore', () => {
         expect(store.get(d.id)).toMatchObject({ status: 'active', baseRoomName: 'W1N1' });
         expect(store.all().map(x => x.type)).toEqual(['scout', 'claim']);
     });
+
+    test('journals attack, defend, escort and claim directives starting and ending, and claim phases', () => {
+        const memory = createTestMemory();
+        const store = new DirectiveStore(memory);
+        store.add({ type: 'scout', targetRoom: 'W5N5', source: 'manual' }, 1);
+        const attack = store.add({ type: 'attack', targetRoom: 'W2N1', source: 'manual', baseRoomName: 'W1N1', size: 4 }, 2);
+        const claim = store.add({ type: 'claim', targetRoom: 'W3N1', source: 'flag', flagName: 'f' }, 3);
+        store.apply({
+            create: [], end: [{ id: attack.id, status: 'done', reason: 'room cleared' }],
+            update: [{ id: claim.id, patch: { phase: 'evaluating', baseRoomName: 'W1N1' } }, { id: claim.id, patch: { reason: 'waiting' } }],
+            intents: [], handoffs: [],
+        }, 10);
+        // Ending an ended directive again records nothing.
+        store.end(attack.id, 'cancelled', 'again', 11);
+
+        expect(memory.journal.pending).toEqual([
+            { tick: 2, kind: 'directiveCreated', room: 'W2N1', directive: 'd1', base: 'W1N1', note: 'attack (manual) size 4' },
+            { tick: 3, kind: 'directiveCreated', room: 'W3N1', directive: 'd2', note: 'claim (flag)' },
+            { tick: 10, kind: 'directiveEnded', room: 'W2N1', directive: 'd1', base: 'W1N1', note: 'attack done: room cleared' },
+            { tick: 10, kind: 'claimPhase', room: 'W3N1', directive: 'd2', base: 'W1N1', note: 'evaluating' },
+        ]);
+    });
 });
