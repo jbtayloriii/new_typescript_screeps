@@ -59,7 +59,7 @@ two days after the base had spent its safe mode on three harassers.
 
 ## Tooling
 
-- [ ] **Room history downloads can drop chunks silently.** The download script
-      (`data/recordings/W23S31_shard0_2026-11-23/scripts/dl.mjs`) only counts 404s as missing,
-      so chunks that kept failing for other reasons vanished: that recording has 169 of 187
-      chunks. Count and retry them, and print what's missing.
+- [x] **Room history downloads can drop chunks silently.** The old download script only counted
+      404s as missing, so chunks that kept failing for other reasons vanished: the W23S31
+      recording has 169 of 187 chunks. `scripts/fetch-history.js` now retries, and lists
+      missing (404) and failed chunks separately; re-running it fetches only what's missing.

@@ -49,6 +49,11 @@ The two are joined by tick and creep name into one recording.
   that changed since the previous tick (`{"x":29}`, `{"store":{"energy":369}}`), merged into the
   object. A value of `null` for an object means it's gone (it died or left the room). A creep
   that comes back reappears with all its fields.
+- **Objects also vanish without a `null`** (found 2026-11-28): creeps, tombstones and dropped
+  energy that are gone by the next chunk are just missing from its first tick. Treat "missing
+  from the first tick" as gone, or the state fills with ghosts. **But first ticks are sometimes
+  incomplete**: in one W11S14 chunk all 198 objects were missing and were re-sent in full 4 ticks
+  later. `scripts/lib/history.js` handles both: it keeps objects that are re-sent within 10 ticks.
 - **Creeps** have `name`, `x`, `y`, `body` (with hits per part), `store`, `hits`, `fatigue`,
   `spawning`, `ageTime` (the tick it dies, so ttl = `ageTime - tick`) and `actionLog` (`harvest`,
   `build`, `upgradeController`, `attack`, … each `null` or a target `{x, y}`). An action repeated

@@ -9,3 +9,6 @@
 
 # Room history recordings (large)
 data/recordings/
+
+# Cached account info for scripts/
+scripts/.cache/
