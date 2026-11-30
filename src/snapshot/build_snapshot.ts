@@ -13,6 +13,7 @@ import {
     RuinSnapshot,
     SourceSnapshot,
     StructureSnapshot,
+    TombstoneSnapshot,
 } from "./types";
 
 /**
@@ -35,6 +36,7 @@ export function buildRoomSnapshot(room: Room, tick: number = Game.time): RoomSna
             .map(toStructureSnapshot),
         constructionSites: room.find(FIND_MY_CONSTRUCTION_SITES).map(toConstructionSiteSnapshot),
         ruins: room.find(FIND_RUINS).map(toRuinSnapshot),
+        tombstones: room.find(FIND_TOMBSTONES).map(toTombstoneSnapshot),
         droppedResources: room.find(FIND_DROPPED_RESOURCES).map(toDroppedResourceSnapshot),
         creepsPresent: room.find(FIND_MY_CREEPS).map(toMyCreepSnapshot),
         hostileCreeps: room.find(FIND_HOSTILE_CREEPS).map(toHostileCreepSnapshot),
@@ -126,6 +128,10 @@ function toEnergyStore(store: StoreDefinition): EnergyStore {
 
 function toRuinSnapshot(ruin: Ruin): RuinSnapshot {
     return { id: ruin.id, pos: toPos(ruin.pos), energy: ruin.store[RESOURCE_ENERGY] };
+}
+
+function toTombstoneSnapshot(tombstone: Tombstone): TombstoneSnapshot {
+    return { id: tombstone.id, pos: toPos(tombstone.pos), energy: tombstone.store[RESOURCE_ENERGY] };
 }
 
 function toConstructionSiteSnapshot(site: ConstructionSite): ConstructionSiteSnapshot {

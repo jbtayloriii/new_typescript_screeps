@@ -174,16 +174,18 @@ function decideMiner(creep: MyCreepSnapshot, task: RemoteMineTaskMemory, ctx: Ta
     return (source.energy ?? 1) > 0 ? [{ kind: 'harvest', creepName: creep.name, targetId: source.id }] : [];
 }
 
-/** Gathers energy in the remote room (containers and drops), travelling there first. */
+/** Gathers energy in the remote room after travelling there first. */
 function gatherRemote(task: RemoteMineTaskMemory, ctx: TaskContext, haulers: readonly MyCreepSnapshot[]): Behavior {
     const collect = collectEnergy(haulers);
     return (creep) => {
         const live = ctx.world.getRoom(task.targetRoom);
         const waitAt = remoteSources(task, ctx)[0]?.pos;
         if (creep.pos.roomName !== task.targetRoom || !live) {
-            return { action: waitAt
-                ? { kind: 'move', creepName: creep.name, target: waitAt, range: 2 }
-                : { kind: 'move', creepName: creep.name, target: { x: 25, y: 25, roomName: task.targetRoom }, range: ROOM_CENTER_RANGE } };
+            return {
+                action: waitAt
+                    ? { kind: 'move', creepName: creep.name, target: waitAt, range: 2 }
+                    : { kind: 'move', creepName: creep.name, target: { x: 25, y: 25, roomName: task.targetRoom }, range: ROOM_CENTER_RANGE }
+            };
         }
         const step = collect(creep, live);
         if (!step.action && waitAt && getRange(creep.pos, waitAt) > 2) {
@@ -202,9 +204,11 @@ function deliverHome(home: RoomSnapshot): Behavior {
         const storage = getMyStructures(home, STRUCTURE_STORAGE)[0];
         const spawn = getMyStructures(home, STRUCTURE_SPAWN)[0];
         const target = storage?.pos ?? spawn?.pos;
-        return { action: target
-            ? { kind: 'move', creepName: creep.name, target, range: 1 }
-            : { kind: 'move', creepName: creep.name, target: { x: 25, y: 25, roomName: home.name }, range: ROOM_CENTER_RANGE } };
+        return {
+            action: target
+                ? { kind: 'move', creepName: creep.name, target, range: 1 }
+                : { kind: 'move', creepName: creep.name, target: { x: 25, y: 25, roomName: home.name }, range: ROOM_CENTER_RANGE }
+        };
     };
 }
 

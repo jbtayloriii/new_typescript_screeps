@@ -137,6 +137,57 @@ describe('collectEnergy', () => {
         expect(targets[0][2]).toBe('wait');
     });
 
+    test('picks up energy dropped on a container tile before withdrawing from the container', () => {
+        // A full container under a miner overflows onto its tile.
+        const room = aRoom()
+            .withStructure(STRUCTURE_CONTAINER, 11, 11, { owner: 'none', store: energy(2000, 2000) })
+            .withDrop(11, 11, 300)
+            .withMyCreep('h', 10, 10, hauler())
+            .build();
+        const container = room.structures[0].id;
+        expect(collectEnergy(room.creepsPresent)(room.creepsPresent[0], room)).toEqual({
+            action: { kind: 'pickup', creepName: 'h', targetId: room.droppedResources[0].id },
+            // Remembers the container, which outlasts the drop.
+            memory: { targetId: container },
+        });
+
+        // Once the drop is gone it withdraws from the container, keeping the same target.
+        const picked = { ...room, droppedResources: [], creepsPresent: [{ ...room.creepsPresent[0], memory: { ...room.creepsPresent[0].memory, targetId: container } }] };
+        expect(collectEnergy(picked.creepsPresent)(picked.creepsPresent[0], picked)).toEqual({
+            action: { kind: 'withdraw', creepName: 'h', targetId: container, resource: RESOURCE_ENERGY },
+        });
+    });
+
+    test('a drop and a container on one tile count as one pile with their total', () => {
+        // 600 + 300 on one tile beats 800 elsewhere, though each part alone is smaller.
+        const room = aRoom()
+            .withStructure(STRUCTURE_CONTAINER, 11, 11, { owner: 'none', store: energy(600, 2000) })
+            .withDrop(11, 11, 300)
+            .withStructure(STRUCTURE_CONTAINER, 30, 30, { owner: 'none', store: energy(800, 2000) })
+            .withMyCreep('h', 20, 20, hauler())
+            .build();
+        expect(collectEnergy(room.creepsPresent)(room.creepsPresent[0], room).memory).toEqual({ targetId: room.structures[0].id });
+    });
+
+    test('collects from tombstones, after any drop on the same tile', () => {
+        const alone = aRoom().withTombstone(11, 11, 200).withMyCreep('h', 10, 10, hauler()).build();
+        expect(collectEnergy(alone.creepsPresent)(alone.creepsPresent[0], alone)).toEqual({
+            action: { kind: 'withdraw', creepName: 'h', targetId: alone.tombstones[0].id, resource: RESOURCE_ENERGY },
+            memory: { targetId: alone.tombstones[0].id },
+        });
+
+        const withDrop = aRoom().withTombstone(11, 11, 200).withDrop(11, 11, 20).withMyCreep('h', 10, 10, hauler()).build();
+        expect(collectEnergy(withDrop.creepsPresent)(withDrop.creepsPresent[0], withDrop)).toEqual({
+            action: { kind: 'pickup', creepName: 'h', targetId: withDrop.droppedResources[0].id },
+            memory: { targetId: withDrop.tombstones[0].id },
+        });
+    });
+
+    test('ignores empty and small tombstones', () => {
+        const room = aRoom().withTombstone(11, 11, 0).withTombstone(12, 12, 10).withMyCreep('h', 10, 10, hauler()).build();
+        expect(collectEnergy(room.creepsPresent)(room.creepsPresent[0], room)).toEqual({});
+    });
+
     test('ignores small piles and the controller container', () => {
         const room = aRoom().withRcl(2)
             .withStructure(STRUCTURE_CONTAINER, 24, 24, { owner: 'none', store: energy(1000, 2000) })

@@ -10,6 +10,7 @@ import {
     RuinSnapshot,
     SourceSnapshot,
     StructureSnapshot,
+    TombstoneSnapshot,
 } from "snapshot/types";
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
@@ -37,6 +38,7 @@ export class RoomSnapshotBuilder {
         structures: StructureSnapshot[];
         constructionSites: ConstructionSiteSnapshot[];
         ruins: RuinSnapshot[];
+        tombstones: TombstoneSnapshot[];
         droppedResources: DroppedResourceSnapshot[];
         creepsPresent: MyCreepSnapshot[];
         hostileCreeps: HostileCreepSnapshot[];
@@ -53,6 +55,7 @@ export class RoomSnapshotBuilder {
             structures: [],
             constructionSites: [],
             ruins: [],
+            tombstones: [],
             droppedResources: [],
             creepsPresent: [],
             hostileCreeps: [],
@@ -157,6 +160,11 @@ export class RoomSnapshotBuilder {
         return this;
     }
 
+    withTombstone(x: number, y: number, energy: number): this {
+        this.snapshot.tombstones.push({ id: newId('tomb'), pos: this.pos(x, y), energy });
+        return this;
+    }
+
     /**
      * Adds one of my creeps. Memory defaults to an orphan of this base; set `memory` to put it in
      * a task. Use `energy(...)` to set its carried energy.
@@ -202,6 +210,7 @@ export class RoomSnapshotBuilder {
             structures: [...this.snapshot.structures],
             constructionSites: [...this.snapshot.constructionSites],
             ruins: [...this.snapshot.ruins],
+            tombstones: [...this.snapshot.tombstones],
             droppedResources: [...this.snapshot.droppedResources],
             creepsPresent: [...this.snapshot.creepsPresent],
             hostileCreeps: [...this.snapshot.hostileCreeps],

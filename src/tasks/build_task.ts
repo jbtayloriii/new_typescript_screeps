@@ -19,7 +19,7 @@ export const buildTask: TaskDefinition<BuildTaskMemory> = {
     },
 
     decide(task, ctx) {
-        const gather = gatherEnergy({ fromStores: true });
+        const gather = gatherEnergy({ fromStores: true, fromDrops: true });
         return ctx.creeps.flatMap(creep => runWorker(creep, ctx.home, gather, buildNearest));
     },
 

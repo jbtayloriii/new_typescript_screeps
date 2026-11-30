@@ -72,6 +72,12 @@ export interface RuinSnapshot {
     readonly energy: number;
 }
 
+export interface TombstoneSnapshot {
+    readonly id: Id<Tombstone>;
+    readonly pos: Pos;
+    readonly energy: number;
+}
+
 export interface DroppedResourceSnapshot {
     readonly id: Id<Resource>;
     readonly pos: Pos;
@@ -122,6 +128,7 @@ export interface RoomSnapshot {
     readonly structures: readonly StructureSnapshot[];
     readonly constructionSites: readonly ConstructionSiteSnapshot[];
     readonly ruins: readonly RuinSnapshot[];
+    readonly tombstones: readonly TombstoneSnapshot[];
     readonly droppedResources: readonly DroppedResourceSnapshot[];
     /**
      * My creeps physically in this room this tick, from any base. This is about location only:

@@ -1,6 +1,6 @@
 import { describe, expect, test } from '@jest/globals';
 import {
-    buildNearest, CRITICAL_REPAIR_HITS, deliverEnergy, gatherEnergy, MIN_STORE_WITHDRAW_ENERGY,
+    buildNearest, CRITICAL_REPAIR_HITS, deliverEnergy, gatherEnergy, MIN_PICKUP, MIN_STORE_WITHDRAW_ENERGY,
     repairNearest, runWorker, upgradeController, WorkerState,
 } from './behaviors';
 import { aRoom, energy } from 'testing/builders/room_snapshot_builder';
@@ -66,6 +66,40 @@ describe('gatherEnergy', () => {
         const withContainer = base()
             .withStructure(STRUCTURE_CONTAINER, 11, 11, { owner: 'none', store: energy(500, 2000) }).build();
         expect(gather(withContainer.creepsPresent[0], withContainer).action?.kind).toBe('withdraw');
+    });
+
+    test('with fromDrops, picks up dropped energy after storage but before containers', () => {
+        const base = () => aRoom().withSource(30, 30).withMyCreep('c', 10, 10, { memory: mem() });
+        const gather = gatherEnergy({ fromStores: true, fromDrops: true });
+
+        // No container yet: the miner's energy is on the ground.
+        const dropOnly = base().withDrop(29, 29, 400).build();
+        expect(gather(dropOnly.creepsPresent[0], dropOnly).action)
+            .toEqual({ kind: 'move', creepName: 'c', target: dropOnly.droppedResources[0].pos, range: 1 });
+
+        const dropAndContainer = base().withDrop(11, 11, 200)
+            .withStructure(STRUCTURE_CONTAINER, 10, 11, { owner: 'none', store: energy(1000, 2000) }).build();
+        expect(gather(dropAndContainer.creepsPresent[0], dropAndContainer).action)
+            .toEqual({ kind: 'pickup', creepName: 'c', targetId: dropAndContainer.droppedResources[0].id });
+
+        const withStorage = base().withDrop(11, 11, 200)
+            .withStructure(STRUCTURE_STORAGE, 10, 11, { store: energy(5000, 1e6) }).build();
+        expect(gather(withStorage.creepsPresent[0], withStorage).action?.kind).toBe('withdraw');
+    });
+
+    test('with fromDrops, ignores small and non-energy drops', () => {
+        const room = aRoom().withSource(30, 30).withDrop(11, 11, MIN_PICKUP - 1).withDrop(12, 12, 500, RESOURCE_HYDROGEN)
+            .withMyCreep('c', 10, 10, { memory: mem() }).build();
+        expect(gatherEnergy({ fromStores: true, fromDrops: true })(room.creepsPresent[0], room).memory)
+            .toEqual({ targetId: room.sources[0].id });
+    });
+
+    test('without fromDrops, ignores dropped energy', () => {
+        const room = aRoom().withSource(30, 30).withDrop(11, 11, 500)
+            .withStructure(STRUCTURE_CONTAINER, 20, 20, { owner: 'none', store: energy(500, 2000) })
+            .withMyCreep('c', 10, 10, { memory: mem() }).build();
+        expect(gatherEnergy({ fromStores: true })(room.creepsPresent[0], room).action)
+            .toEqual({ kind: 'move', creepName: 'c', target: room.structures[0].pos, range: 1 });
     });
 
     test('ignores nearly empty stores and falls back to harvesting', () => {

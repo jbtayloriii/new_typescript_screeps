@@ -12,7 +12,7 @@ export const repairTask: TaskDefinition<RepairTaskMemory> = {
     },
 
     decide(task, ctx) {
-        const gather = gatherEnergy({ fromStores: true });
+        const gather = gatherEnergy({ fromStores: true, fromDrops: true });
         const repair = repairNearest(plannedWallTiles(ctx.baseMemory.baseLayout));
         return ctx.creeps.flatMap(creep => runWorker(creep, ctx.home, gather, repair));
     },

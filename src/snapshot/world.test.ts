@@ -38,7 +38,7 @@ describe('createWorldSnapshot', () => {
         const first = world.getRoom('W1N1');
         expect(first?.name).toBe('W1N1');
         expect(world.getRoom('W1N1')).toBe(first);
-        expect(room.find).toHaveBeenCalledTimes(7); // one call per find type, only once
+        expect(room.find).toHaveBeenCalledTimes(8); // one call per find type, only once
         expect(world.getRoom('W9N9')).toBeUndefined();
         expect(world.tick).toBe(5);
     });

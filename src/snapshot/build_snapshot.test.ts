@@ -113,6 +113,12 @@ describe('buildRoomSnapshot', () => {
         expect(snapshot.ruins).toEqual([{ id: 'ruin', pos: pos(9, 9), energy: 75 }]);
     });
 
+    test('maps tombstones with their energy', () => {
+        const tombstone = mockInstanceOf<Tombstone>({ id: 'tomb' as Id<Tombstone>, pos: pos(8, 8), store: { [RESOURCE_ENERGY]: 40 } });
+        const snapshot = buildRoomSnapshot(mockRoom({ [FIND_TOMBSTONES]: [tombstone] }), 1);
+        expect(snapshot.tombstones).toEqual([{ id: 'tomb', pos: pos(8, 8), energy: 40 }]);
+    });
+
     test('copies reservations and dropped resources', () => {
         const controller = mockStructure(STRUCTURE_CONTROLLER, {
             id: 'ctrl' as Id<StructureController>, pos: pos(20, 20), my: false, level: 0, progress: 0, progressTotal: 0,

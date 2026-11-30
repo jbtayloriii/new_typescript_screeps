@@ -26,6 +26,9 @@ export type Behavior = (creep: MyCreepSnapshot, room: RoomSnapshot) => CreepStep
 /** Stores must hold at least this much energy before creeps withdraw from them. */
 export const MIN_STORE_WITHDRAW_ENERGY = 100;
 
+/** Ignore dropped piles smaller than this, so creeps don't make trips for scraps. */
+export const MIN_PICKUP = 50;
+
 /** Structures at or below this many hits are repaired first. */
 export const CRITICAL_REPAIR_HITS = 100;
 
@@ -98,16 +101,24 @@ function rememberTarget(creep: MyCreepSnapshot, targetId: Id<_HasId>): Partial<C
  * - With `fromStores`, first withdraws from ruins, then storage, then the controller container,
  *   then other containers. With `controllerContainerFirst` too (upgraders), the controller
  *   container comes before storage, since haulers fill it first and storage is the base's reserve.
+ *   With `fromDrops` too (builders, repairers), the closest dropped energy (at least MIN_PICKUP)
+ *   comes right after storage, ahead of any container: it decays, and before a source's container
+ *   is built, a miner's energy only ever lands on the ground.
  * - Otherwise harvests: from `sourceId` if given, else the remembered source, else the source
  *   with the most free tiles (ties broken by range). Sources whose tiles are all taken are
  *   skipped, so creeps wait instead of crowding a source (see `freeSpots`).
  */
-export function gatherEnergy(opts: { fromStores: boolean, controllerContainerFirst?: boolean, sourceId?: Id<Source> }): Behavior {
+export function gatherEnergy(opts: {
+    fromStores: boolean,
+    controllerContainerFirst?: boolean,
+    fromDrops?: boolean,
+    sourceId?: Id<Source>,
+}): Behavior {
     return (creep, room) => {
         if (opts.fromStores) {
-            const withdraw = withdrawFromStores(creep, room, opts.controllerContainerFirst ?? false);
-            if (withdraw) {
-                return withdraw;
+            const take = takeFromStores(creep, room, opts.controllerContainerFirst ?? false, opts.fromDrops ?? false);
+            if (take) {
+                return take;
             }
         }
 
@@ -129,15 +140,22 @@ export function gatherEnergy(opts: { fromStores: boolean, controllerContainerFir
     };
 }
 
-function withdrawFromStores(creep: MyCreepSnapshot, room: RoomSnapshot, controllerContainerFirst: boolean): CreepStep | null {
+function takeFromStores(creep: MyCreepSnapshot, room: RoomSnapshot, controllerContainerFirst: boolean, fromDrops: boolean): CreepStep | null {
     const ruin = findClosestByRange(creep.pos, room.ruins.filter(r => r.energy > 0));
     const hasEnergy = (s: StructureSnapshot) => (s.store?.energy ?? 0) >= MIN_STORE_WITHDRAW_ENERGY;
     const storage = room.structures.find(s => s.structureType === STRUCTURE_STORAGE && s.owner === 'me' && hasEnergy(s));
+    const drop = fromDrops
+        ? findClosestByRange(creep.pos, room.droppedResources.filter(d => d.resourceType === RESOURCE_ENERGY && d.amount >= MIN_PICKUP))
+        : null;
     const containers = room.structures.filter(s => s.structureType === STRUCTURE_CONTAINER && hasEnergy(s));
     const controllerContainer = containers.find(s => isControllerContainer(s, room));
     const container = controllerContainer ?? findClosestByRange(creep.pos, containers);
 
-    const target = ruin ?? (controllerContainerFirst ? controllerContainer : undefined) ?? storage ?? container;
+    const withdrawTarget = ruin ?? (controllerContainerFirst ? controllerContainer : undefined) ?? storage;
+    if (!withdrawTarget && drop) {
+        return { action: actOrApproach(creep.pos, drop.pos, { kind: 'pickup', creepName: creep.name, targetId: drop.id }) };
+    }
+    const target = withdrawTarget ?? container;
     if (!target) {
         return null;
     }
