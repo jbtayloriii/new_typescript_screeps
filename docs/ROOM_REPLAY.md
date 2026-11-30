@@ -1,6 +1,7 @@
 # Room recording and replay — design
 
-Status: design, nothing built yet. Related: [VISUALS.md](VISUALS.md) (live HUD) and
+Status: design. Built so far: history download and reports (`scripts/`), and a replay page for
+captured events (`scripts/build-replay.js`, see [EVENT_JOURNAL.md](EVENT_JOURNAL.md)). Related: [VISUALS.md](VISUALS.md) (live HUD) and
 [ROADMAP.md](ROADMAP.md) phase 6 (observability).
 
 ## Goals

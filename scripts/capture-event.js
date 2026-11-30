@@ -12,9 +12,10 @@ import { getJournal } from './lib/journal.js';
 
 const USAGE = `node scripts/capture-event.js <directiveId> [--shard shard0]
        node scripts/capture-event.js --room <room> --from <tick> --to <tick> [--base <room>]
-           [--kind attack] [--task <taskName>[,<taskName>]] [--shard shard0]
+           [--kind attack] [--task <taskName>[,<taskName>]] [--id <label>] [--shard shard0]
   Options: --margin 200 (ticks before the start and after the end), --max-rooms 8,
-           --no-trace (only the target and base rooms), --no-reports, --concurrency 2, --out <dir>
+           --no-trace (only the target and base rooms), --no-reports, --no-replay, --concurrency 2,
+           --out <dir>
   A directive is looked up in Memory, else in the journal (finished directives are deleted from
   Memory after 5000 ticks). Saves to data/recordings/events/<shard>/<date>_<room>_<kind>[_<id>]/.`;
 
@@ -32,6 +33,8 @@ const { values: opts, positionals: [directiveId] } = parseArgs({
     'max-rooms': { type: 'string', default: '8' },
     'no-trace': { type: 'boolean', default: false },
     'no-reports': { type: 'boolean', default: false },
+    'no-replay': { type: 'boolean', default: false },
+    id: { type: 'string' },
     concurrency: { type: 'string', default: '2' },
     out: { type: 'string' },
   },
@@ -82,18 +85,20 @@ const follows = tasks.length ? name => tasks.some(t => name.startsWith(`${t}_`))
     : taskType ? name => name.split('_')[1] === taskType
       : () => true;
 console.log(`${kind} on ${target} (${shard})${base ? ` from ${base}` : ''}: ticks ${from}-${to}, now ${now}`);
-console.log(`following ${tasks.length ? `tasks ${tasks.join(', ')}` : taskType ? `${base ?? 'any'} ${taskType} creeps` : 'all our creeps'}`);
+if (!opts['no-trace']) console.log(`following ${tasks.length ? `tasks ${tasks.join(', ')}` : taskType ? `${base ?? 'any'} ${taskType} creeps` : 'all our creeps'}`);
 
 // 2. History: the target and base rooms, the planned route, then every room our creeps left to.
 const ME = await myUserId();
 const onEdge = o => o.x === 0 || o.x === 49 || o.y === 0 || o.y === 49;
+// History first shows a creep that came from another room one step in from the edge.
+const nearEdge = o => o.x <= 1 || o.x >= 48 || o.y <= 1 || o.y >= 48;
 function neighbour(room, o) {
   const c = roomCoords(room);
-  if (o.x === 0) c.x--; else if (o.x === 49) c.x++;
-  else if (o.y === 0) c.y--; else if (o.y === 49) c.y++;
+  if (o.x <= 1) c.x--; else if (o.x >= 48) c.x++;
+  else if (o.y <= 1) c.y--; else if (o.y >= 48) c.y++;
   return roomName(c);
 }
-/** Rooms our followed creeps went to (left by an edge) or came from (appeared on an edge). */
+/** Rooms our followed creeps went to (left by an edge) or came from (appeared next to one). */
 function linkedRooms(room, dir) {
   const linked = new Set();
   for (const { tick, changes, fresh } of replay(dir, { from, to })) {
@@ -101,7 +106,7 @@ function linkedRooms(room, dir) {
       if (!after && before?.type === 'creep' && before.user === ME && follows(before.name) && onEdge(before)
         && !(before.ageTime !== undefined && before.ageTime - tick <= 1)) {
         linked.add(neighbour(room, before));
-      } else if (!before && !fresh && after?.type === 'creep' && after.user === ME && follows(after.name) && onEdge(after)) {
+      } else if (!before && !fresh && after?.type === 'creep' && after.user === ME && follows(after.name) && !after.spawning && nearEdge(after)) {
         linked.add(neighbour(room, after));
       }
     }
@@ -133,7 +138,9 @@ if (firstChunk) {
     date = new Date(JSON.parse(fs.readFileSync(firstChunk.file, 'utf8')).timestamp).toISOString().slice(0, 10);
   } catch {}
 }
-const out = opts.out ?? path.join(REPO_ROOT, 'data/recordings/events', shard, `${date}_${target}_${kind}${directiveId ? `_${directiveId}` : ''}`);
+// Folder name suffix: the directive, or --id for captures by room (e.g. record-history.js's t<tick>).
+const label = directiveId ?? opts.id;
+const out = opts.out ?? path.join(REPO_ROOT, 'data/recordings/events', shard, `${date}_${target}_${kind}${label ? `_${label}` : ''}`);
 fs.mkdirSync(out, { recursive: true });
 
 const wanted = new Set(chunkTicks(from, to));
@@ -189,4 +196,14 @@ const manifest = {
   rooms, journalEvents: events.length, reports,
 };
 fs.writeFileSync(path.join(out, 'manifest.json'), JSON.stringify(manifest, null, 1));
+
+// 5. The replay page (see build-replay.js).
+if (!opts['no-replay'] && Object.values(rooms).some(r => r.chunks > 0)) {
+  try {
+    execFileSync(process.execPath, [path.join(REPO_ROOT, 'scripts', 'build-replay.js'), out], { stdio: ['ignore', 'ignore', 'inherit'] });
+    console.log(`replay: ${path.join(out, 'replay.html')}`);
+  } catch (e) {
+    console.error(`  build-replay.js failed: ${e.message.split('\n')[0]}`);
+  }
+}
 console.log(`saved ${out}`);

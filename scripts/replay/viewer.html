@@ -1,0 +1,452 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Screeps replay</title>
+<style>
+  :root {
+    --bg: #15171a; --panel: #1e2125; --line: #33373d; --text: #e6e6e6; --muted: #9aa0a6; --accent: #5aa9ff;
+    --me: #4caf50;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.4 system-ui, -apple-system, Segoe UI, sans-serif; }
+  header { display: flex; gap: 16px; align-items: baseline; flex-wrap: wrap; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 15px; margin: 0; }
+  header .sub { color: var(--muted); }
+  .legend { display: flex; gap: 12px; flex-wrap: wrap; margin-left: auto; }
+  .legend span::before { content: ''; display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; background: var(--c); vertical-align: -1px; }
+  main { display: flex; height: calc(100vh - 128px); min-height: 300px; }
+  #view { flex: 1; overflow: auto; position: relative; }
+  #map { display: block; image-rendering: pixelated; }
+  aside { width: 340px; border-left: 1px solid var(--line); display: flex; flex-direction: column; background: var(--panel); }
+  aside .filters { padding: 8px; display: flex; gap: 6px; flex-wrap: wrap; border-bottom: 1px solid var(--line); }
+  aside input[type=search] { flex: 1 1 100%; }
+  #markers { overflow: auto; flex: 1; margin: 0; padding: 0; list-style: none; }
+  #markers li { padding: 3px 8px; cursor: pointer; border-bottom: 1px solid #262a2f; display: flex; gap: 8px; }
+  #markers li:hover { background: #2a2e34; }
+  #markers li.current { background: #23364d; }
+  #markers .t { color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
+  #markers .r { color: var(--muted); flex: none; }
+  footer { border-top: 1px solid var(--line); padding: 8px 16px; display: flex; flex-direction: column; gap: 6px; background: var(--panel); }
+  .controls { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  button, select, input { background: #2a2e34; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; font: inherit; }
+  button:hover { border-color: var(--accent); }
+  #tick { font-variant-numeric: tabular-nums; min-width: 230px; }
+  #timeline { width: 100%; height: 26px; display: block; cursor: pointer; }
+  label { color: var(--muted); display: inline-flex; gap: 4px; align-items: center; }
+  #tip { position: fixed; pointer-events: none; background: #0d0f11ee; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; white-space: pre; font: 12px/1.35 ui-monospace, Menlo, monospace; display: none; z-index: 2; max-width: 420px; }
+  @media (max-width: 800px) { main { flex-direction: column; height: auto; } aside { width: auto; height: 260px; border-left: 0; border-top: 1px solid var(--line); } #view { height: 60vh; } }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title"></h1>
+  <span class="sub" id="sub"></span>
+  <div class="legend" id="legend"></div>
+</header>
+<main>
+  <div id="view"><canvas id="map"></canvas></div>
+  <aside>
+    <div class="filters">
+      <input type="search" id="filter" placeholder="Filter events (e.g. killed, W12S15, squad)">
+      <label><input type="checkbox" data-kind="ourDeath" checked>our deaths</label>
+      <label><input type="checkbox" data-kind="enemyDeath" checked>enemy deaths</label>
+      <label><input type="checkbox" data-kind="oldAge">old age</label>
+      <label><input type="checkbox" data-kind="destroyed" checked>destroyed</label>
+      <label><input type="checkbox" data-kind="entered" checked>entered</label>
+      <label><input type="checkbox" data-kind="controller" checked>controller</label>
+      <label><input type="checkbox" data-kind="safeMode" checked>safe mode</label>
+      <label><input type="checkbox" data-kind="journal" checked>journal</label>
+    </div>
+    <ul id="markers"></ul>
+  </aside>
+</main>
+<footer>
+  <canvas id="timeline"></canvas>
+  <div class="controls">
+    <button id="back10" title="Back 10 ticks (Shift+←)">−10</button>
+    <button id="back1" title="Back 1 tick (←)">−1</button>
+    <button id="play" title="Play / pause (Space)">Play</button>
+    <button id="fwd1" title="Forward 1 tick (→)">+1</button>
+    <button id="fwd10" title="Forward 10 ticks (Shift+→)">+10</button>
+    <label>speed <select id="speed">
+      <option value="1">1 t/s</option><option value="3">3 t/s</option><option value="10" selected>10 t/s</option>
+      <option value="25">25 t/s</option><option value="60">60 t/s</option>
+    </select></label>
+    <span id="tick"></span>
+    <label>room <select id="room"></select></label>
+    <label>zoom <input type="range" id="zoom" min="3" max="20" value="8"></label>
+    <label><input type="checkbox" id="work">work actions</label>
+    <label><input type="checkbox" id="roads" checked>roads</label>
+  </div>
+</footer>
+<div id="tip"></div>
+<script id="replay-data" type="application/json">__REPLAY_DATA__</script>
+<script>
+'use strict';
+const D = JSON.parse(document.getElementById('replay-data').textContent);
+const $ = id => document.getElementById(id);
+const PALETTE = ['#4caf50', '#e53935', '#fb8c00', '#ab47bc', '#26c6da', '#fdd835', '#ec407a', '#8d6e63'];
+const userColor = u => u === undefined ? '#bbb' : PALETTE[u % PALETTE.length];
+const COMBAT = { attack: '#ff5252', rangedAttack: '#40a9ff', heal: '#69f0ae', rangedHeal: '#69f0ae', attackController: '#ff5252' };
+const WORK = { harvest: '#ffd54f', build: '#ffd54f', repair: '#ffd54f', upgradeController: '#b388ff', reserveController: '#b388ff', claimController: '#b388ff' };
+
+const roomNames = Object.keys(D.rooms);
+const minX = Math.min(...roomNames.map(r => D.rooms[r].coords.x)), minY = Math.min(...roomNames.map(r => D.rooms[r].coords.y));
+const maxX = Math.max(...roomNames.map(r => D.rooms[r].coords.x)), maxY = Math.max(...roomNames.map(r => D.rooms[r].coords.y));
+
+let tick = D.from, playing = false, focus = 'all', ts = 8;
+const states = {};   // room -> { tick, objs } or null
+
+// ---- state ----------------------------------------------------------------
+function coveredAt(room, t) {
+  return D.rooms[room].covered.find(([a, b]) => t >= a && t <= b);
+}
+function applyFrame(objs, frame) {
+  for (const [id, d] of Object.entries(frame)) {
+    if (d === null) { delete objs[id]; continue; }
+    if (d.t !== undefined || !objs[id]) { objs[id] = { ...d }; continue; }
+    const o = { ...objs[id] };
+    for (const [k, v] of Object.entries(d)) { if (v === null) delete o[k]; else o[k] = v; }
+    objs[id] = o;
+  }
+}
+function stateAt(room, t) {
+  const R = D.rooms[room];
+  const span = coveredAt(room, t);
+  if (!span) return null;
+  const cur = states[room];
+  if (cur && cur.tick <= t && cur.tick >= span[0] && t - cur.tick <= D.keyframe) {
+    for (let x = cur.tick + 1; x <= t; x++) {
+      if (R.keys[x]) cur.objs = { ...R.keys[x] };
+      else if (R.frames[x]) applyFrame(cur.objs, R.frames[x]);
+    }
+    cur.tick = t;
+    return cur;
+  }
+  let k = t;
+  while (k >= span[0] && !R.keys[k]) k--;
+  if (k < span[0]) return null;
+  const s = { tick: k, objs: { ...R.keys[k] } };
+  for (let x = k + 1; x <= t; x++) {
+    if (R.keys[x]) s.objs = { ...R.keys[x] };
+    else if (R.frames[x]) applyFrame(s.objs, R.frames[x]);
+  }
+  s.tick = t;
+  states[room] = s;
+  return s;
+}
+
+// ---- drawing --------------------------------------------------------------
+const map = $('map'), ctx = map.getContext('2d');
+const terrainImages = {};
+function terrainImage(room) {
+  if (terrainImages[room]) return terrainImages[room];
+  const c = document.createElement('canvas'); c.width = c.height = 50;
+  const g = c.getContext('2d'), img = g.createImageData(50, 50), t = D.rooms[room].terrain || '';
+  for (let i = 0; i < 2500; i++) {
+    const v = Number(t[i] || 0);
+    const [r, gr, b] = v & 1 ? [17, 17, 17] : v & 2 ? [35, 52, 35] : [43, 43, 43];
+    img.data.set([r, gr, b, 255], i * 4);
+  }
+  g.putImageData(img, 0, 0);
+  return terrainImages[room] = c;
+}
+function visibleRooms() { return focus === 'all' ? roomNames : [focus]; }
+function origin(room) {
+  if (focus !== 'all') return [0, 0];
+  const c = D.rooms[room].coords;
+  return [(c.x - minX) * 50 * ts, (c.y - minY) * 50 * ts];
+}
+function resize() {
+  const cols = focus === 'all' ? maxX - minX + 1 : 1, rows = focus === 'all' ? maxY - minY + 1 : 1;
+  map.width = cols * 50 * ts; map.height = rows * 50 * ts;
+}
+function px(o, x, y) { return [o[0] + (x + 0.5) * ts, o[1] + (y + 0.5) * ts]; }
+
+function drawObject(o, base) {
+  const [cx, cy] = px(base, o.x, o.y), col = userColor(o.u), r = ts / 2;
+  ctx.lineWidth = Math.max(1, ts / 8);
+  switch (o.t) {
+    case 'road':
+      if (!$('roads').checked) return;
+      ctx.fillStyle = '#5c5c5c'; ctx.fillRect(cx - r * 0.35, cy - r * 0.35, r * 0.7, r * 0.7); return;
+    case 'constructedWall':
+      ctx.fillStyle = '#000'; ctx.fillRect(cx - r, cy - r, ts, ts); return;
+    case 'rampart':
+      ctx.fillStyle = col + '40'; ctx.fillRect(cx - r, cy - r, ts, ts);
+      ctx.strokeStyle = col + 'aa'; ctx.strokeRect(cx - r + 0.5, cy - r + 0.5, ts - 1, ts - 1); return;
+    case 'source':
+      ctx.fillStyle = o.e ? '#ffd54f' : '#7a6a2a'; ctx.fillRect(cx - r * 0.7, cy - r * 0.7, r * 1.4, r * 1.4); return;
+    case 'mineral':
+      ctx.fillStyle = '#80deea'; circle(cx, cy, r * 0.7); ctx.fill(); return;
+    case 'controller':
+      ctx.fillStyle = '#222'; circle(cx, cy, r * 0.95); ctx.fill();
+      ctx.strokeStyle = o.u !== undefined ? col : o.r !== undefined ? userColor(o.r) + '88' : '#888'; ctx.lineWidth = Math.max(1, ts / 5);
+      circle(cx, cy, r * 0.95); ctx.stroke();
+      if (o.sm && o.sm > tick) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; circle(cx, cy, r * 1.6); ctx.stroke(); }
+      if (ts >= 8 && o.l) { ctx.fillStyle = '#fff'; ctx.font = `${Math.round(ts * 0.8)}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(o.l, cx, cy + 1); }
+      return;
+    case 'spawn':
+      ctx.fillStyle = '#ddd'; circle(cx, cy, r * 0.9); ctx.fill();
+      ctx.strokeStyle = col; ctx.lineWidth = Math.max(1.5, ts / 4); circle(cx, cy, r * 0.9); ctx.stroke(); hpBar(o, cx, cy); return;
+    case 'extension':
+      ctx.fillStyle = o.e ? '#ffe082' : '#555'; circle(cx, cy, r * 0.45); ctx.fill();
+      ctx.strokeStyle = col; ctx.lineWidth = Math.max(1, ts / 8); circle(cx, cy, r * 0.45); ctx.stroke(); return;
+    case 'tower':
+      ctx.fillStyle = '#333'; ctx.fillRect(cx - r * 0.8, cy - r * 0.8, r * 1.6, r * 1.6);
+      ctx.strokeStyle = col; ctx.strokeRect(cx - r * 0.8, cy - r * 0.8, r * 1.6, r * 1.6);
+      ctx.fillStyle = col; circle(cx, cy, r * 0.35); ctx.fill(); hpBar(o, cx, cy); return;
+    case 'storage': case 'terminal': case 'factory':
+      ctx.fillStyle = '#444'; ctx.fillRect(cx - r * 0.85, cy - r, r * 1.7, ts);
+      ctx.strokeStyle = col; ctx.strokeRect(cx - r * 0.85, cy - r, r * 1.7, ts); return;
+    case 'container':
+      ctx.fillStyle = '#6d4c41'; ctx.fillRect(cx - r * 0.5, cy - r * 0.6, r, r * 1.2); return;
+    case 'link': case 'lab': case 'extractor': case 'observer': case 'powerSpawn': case 'nuker': case 'invaderCore':
+      ctx.fillStyle = '#666'; circle(cx, cy, r * 0.6); ctx.fill(); ctx.strokeStyle = col; circle(cx, cy, r * 0.6); ctx.stroke(); return;
+    case 'constructionSite':
+      ctx.strokeStyle = col + 'cc'; ctx.lineWidth = 1; circle(cx, cy, r * 0.5); ctx.stroke(); return;
+    case 'energy':
+      ctx.fillStyle = '#ffeb3b'; circle(cx, cy, Math.min(r * 0.5, r * 0.2 + Math.sqrt(o.e || 0) / 20 * r)); ctx.fill(); return;
+    case 'tombstone':
+      ctx.fillStyle = '#9e9e9e'; ctx.fillRect(cx - r * 0.3, cy - r * 0.5, r * 0.6, r); return;
+    case 'ruin':
+      ctx.strokeStyle = '#8d6e63'; ctx.lineWidth = 1; ctx.strokeRect(cx - r * 0.6, cy - r * 0.6, r * 1.2, r * 1.2); return;
+    case 'creep':
+      ctx.globalAlpha = o.sp ? 0.35 : 1;
+      ctx.fillStyle = col; circle(cx, cy, r * 0.8); ctx.fill();
+      ctx.strokeStyle = '#000'; ctx.lineWidth = 1; circle(cx, cy, r * 0.8); ctx.stroke();
+      if (o.hm && o.h < o.hm) {
+        ctx.strokeStyle = '#ff1744'; ctx.lineWidth = Math.max(1.5, ts / 5);
+        ctx.beginPath(); ctx.arc(cx, cy, r * 0.8, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * (1 - o.h / o.hm)); ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      return;
+    default:
+      ctx.fillStyle = '#777'; circle(cx, cy, r * 0.4); ctx.fill();
+  }
+}
+function circle(x, y, r) { ctx.beginPath(); ctx.arc(x, y, Math.max(0.5, r), 0, 2 * Math.PI); }
+function hpBar(o, cx, cy) {
+  if (!o.hm || o.h >= o.hm) return;
+  const w = ts * 1.2;
+  ctx.fillStyle = '#000'; ctx.fillRect(cx - w / 2, cy + ts * 0.55, w, Math.max(2, ts / 6));
+  ctx.fillStyle = '#ff1744'; ctx.fillRect(cx - w / 2, cy + ts * 0.55, w * o.h / o.hm, Math.max(2, ts / 6));
+}
+function drawActions(o, base) {
+  if (!o.a) return;
+  const [x1, y1] = px(base, o.x, o.y);
+  for (const [k, v] of Object.entries(o.a)) {
+    if (k === 'rangedMassAttack') {
+      ctx.strokeStyle = COMBAT.rangedAttack; ctx.lineWidth = 1.5; circle(x1, y1, ts * 3.5); ctx.stroke(); continue;
+    }
+    const col = COMBAT[k] || ($('work').checked && WORK[k]);
+    if (!col || !Array.isArray(v)) continue;
+    const [x2, y2] = px(base, v[0], v[1]);
+    ctx.strokeStyle = col; ctx.lineWidth = Math.max(1.5, ts / 5);
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+  }
+}
+const ORDER = { road: 0, rampart: 1, constructedWall: 1, constructionSite: 2, container: 2, ruin: 2, tombstone: 3, energy: 3, creep: 9 };
+
+function draw() {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = '#0b0c0e'; ctx.fillRect(0, 0, map.width, map.height);
+  ctx.imageSmoothingEnabled = false;
+  if (focus === 'all') {
+    // Grid cells with no captured room.
+    ctx.fillStyle = '#555'; ctx.font = `${Math.max(11, ts * 1.2)}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (let gx = minX; gx <= maxX; gx++) for (let gy = minY; gy <= maxY; gy++) {
+      if (roomNames.some(r => D.rooms[r].coords.x === gx && D.rooms[r].coords.y === gy)) continue;
+      ctx.fillText('not captured', ((gx - minX) * 50 + 25) * ts, ((gy - minY) * 50 + 25) * ts);
+    }
+  }
+  const shown = [];
+  for (const room of visibleRooms()) {
+    const base = origin(room);
+    ctx.drawImage(terrainImage(room), base[0], base[1], 50 * ts, 50 * ts);
+    const s = stateAt(room, tick);
+    if (s) {
+      const objs = Object.values(s.objs).sort((a, b) => (ORDER[a.t] ?? 5) - (ORDER[b.t] ?? 5));
+      for (const o of objs) drawObject(o, base);
+      for (const o of objs) drawActions(o, base);
+      if (ts >= 7) {
+        ctx.font = `${Math.max(9, Math.round(ts * 0.9))}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+        for (const o of objs) if (o.say) { const [x, y] = px(base, o.x, o.y); ctx.fillStyle = '#fff'; ctx.fillText(o.say, x, y - ts * 0.6); }
+      }
+    } else {
+      ctx.fillStyle = '#000a'; ctx.fillRect(base[0], base[1], 50 * ts, 50 * ts);
+      ctx.fillStyle = '#ccc'; ctx.font = `${Math.max(12, ts * 2)}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('no data', base[0] + 25 * ts, base[1] + 25 * ts);
+    }
+    ctx.strokeStyle = room === D.target ? '#5aa9ff' : '#444'; ctx.lineWidth = room === D.target ? 2 : 1;
+    ctx.strokeRect(base[0] + 0.5, base[1] + 0.5, 50 * ts - 1, 50 * ts - 1);
+    ctx.fillStyle = '#ffffffcc'; ctx.font = `600 ${Math.max(11, ts * 1.4)}px system-ui`; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    ctx.fillText(room + (room === D.target ? ' (target)' : room === D.base ? ' (base)' : ''), base[0] + 6, base[1] + 4);
+    shown.push(room);
+  }
+  $('tick').textContent = `tick ${tick}  (${tick - D.from} / ${D.to - D.from})`;
+  highlightMarker();
+  drawTimeline();
+  try { history.replaceState(null, '', `#t=${tick}${focus !== 'all' ? `&room=${focus}` : ''}`); } catch {}
+}
+
+// ---- timeline and markers -------------------------------------------------
+const tl = $('timeline'), tg = tl.getContext('2d');
+const KIND_COLOR = { oldAge: '#9aa0a6', ourDeath: '#4caf50', enemyDeath: '#e53935', destroyed: '#fb8c00', entered: '#5aa9ff', controller: '#ab47bc', safeMode: '#fff', journal: '#fdd835' };
+function enabledKinds() { return new Set([...document.querySelectorAll('[data-kind]')].filter(c => c.checked).map(c => c.dataset.kind)); }
+function visibleMarkers() {
+  const kinds = enabledKinds(), q = $('filter').value.trim().toLowerCase();
+  return D.markers.filter(m => kinds.has(m.kind) && (focus === 'all' || m.room === focus)
+    && (!q || `${m.tick} ${m.room} ${m.kind} ${m.text}`.toLowerCase().includes(q)));
+}
+function drawTimeline() {
+  const w = tl.clientWidth, h = tl.clientHeight, dpr = devicePixelRatio || 1;
+  if (tl.width !== w * dpr) { tl.width = w * dpr; tl.height = h * dpr; }
+  tg.setTransform(dpr, 0, 0, dpr, 0, 0);
+  tg.clearRect(0, 0, w, h);
+  const X = t => (t - D.from) / Math.max(1, D.to - D.from) * (w - 2) + 1;
+  // Coverage per visible room (dim where no room has data).
+  tg.fillStyle = '#2a2e34'; tg.fillRect(0, h - 8, w, 6);
+  tg.fillStyle = '#3d4a5c';
+  for (const room of visibleRooms()) for (const [a, b] of D.rooms[room].covered) tg.fillRect(X(a), h - 8, Math.max(1, X(b) - X(a)), 6);
+  for (const m of visibleMarkers()) { tg.fillStyle = KIND_COLOR[m.kind] || '#999'; tg.fillRect(X(m.tick) - 0.5, 2, 1.5, h - 12); }
+  tg.fillStyle = '#5aa9ff'; tg.fillRect(X(tick) - 1, 0, 2, h);
+}
+function seekFromTimeline(e) {
+  const r = tl.getBoundingClientRect();
+  setTick(Math.round(D.from + (e.clientX - r.left) / r.width * (D.to - D.from)));
+}
+let dragging = false;
+tl.addEventListener('mousedown', e => { dragging = true; seekFromTimeline(e); });
+addEventListener('mousemove', e => { if (dragging) seekFromTimeline(e); });
+addEventListener('mouseup', () => { dragging = false; });
+
+function renderMarkers() {
+  const ul = $('markers');
+  ul.innerHTML = '';
+  for (const m of visibleMarkers()) {
+    const li = document.createElement('li');
+    li.dataset.tick = m.tick;
+    li.innerHTML = `<span class="t"></span><span class="r"></span><span class="x"></span>`;
+    li.children[0].textContent = m.tick;
+    li.children[1].textContent = m.room;
+    li.children[2].textContent = m.text;
+    li.children[2].style.color = KIND_COLOR[m.kind] === '#fff' ? '' : KIND_COLOR[m.kind];
+    li.onclick = () => { setTick(m.tick); if (focus === 'all' && m.room in D.rooms) scrollToRoom(m.room); };
+    ul.appendChild(li);
+  }
+  highlightMarker();
+}
+let currentLi = null;
+function highlightMarker() {
+  const items = [...$('markers').children];
+  let best = null;
+  for (const li of items) if (Number(li.dataset.tick) <= tick) best = li;
+  if (best === currentLi) return;
+  currentLi?.classList.remove('current');
+  best?.classList.add('current');
+  currentLi = best;
+  if (best && playing) best.scrollIntoView({ block: 'nearest' });
+}
+function scrollToRoom(room) {
+  const [x, y] = origin(room), v = $('view');
+  if (x < v.scrollLeft || x + 50 * ts > v.scrollLeft + v.clientWidth || y < v.scrollTop || y + 50 * ts > v.scrollTop + v.clientHeight) {
+    v.scrollTo({ left: x - 20, top: y - 20, behavior: 'smooth' });
+  }
+}
+
+// ---- hover ----------------------------------------------------------------
+const tip = $('tip');
+map.addEventListener('mousemove', e => {
+  const r = map.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+  let room = null, x, y;
+  for (const name of visibleRooms()) {
+    const [ox, oy] = origin(name);
+    if (mx >= ox && mx < ox + 50 * ts && my >= oy && my < oy + 50 * ts) { room = name; x = Math.floor((mx - ox) / ts); y = Math.floor((my - oy) / ts); }
+  }
+  const s = room && stateAt(room, tick);
+  const here = s ? Object.values(s.objs).filter(o => o.x === x && o.y === y && o.t !== 'road').sort((a, b) => (ORDER[b.t] ?? 5) - (ORDER[a.t] ?? 5)) : [];
+  if (!room) { tip.style.display = 'none'; return; }
+  const lines = [`${room} ${x},${y}`];
+  for (const o of here) lines.push(describe(o));
+  tip.textContent = lines.join('\n\n');
+  tip.style.display = 'block';
+  tip.style.left = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8) + 'px';
+  tip.style.top = Math.min(e.clientY + 14, innerHeight - tip.offsetHeight - 8) + 'px';
+});
+map.addEventListener('mouseleave', () => { tip.style.display = 'none'; });
+function describe(o) {
+  const owner = o.u !== undefined ? D.users[o.u] : null;
+  const l = [`${o.t}${o.n ? ` ${o.n}` : ''}${owner ? `  [${owner}]` : ''}`];
+  if (o.hm) l.push(`hits ${o.h}/${o.hm}`);
+  if (o.b) l.push(o.b);
+  if (o.age) l.push(`ttl ${o.age - tick}`);
+  if (o.sp) l.push(o.t === 'spawn' && typeof o.sp === 'string' ? `spawning ${o.sp}` : 'spawning');
+  if (o.e !== undefined) l.push(`energy ${o.e}${o.ec ? `/${o.ec}` : ''}`);
+  if (o.l) l.push(`level ${o.l}`);
+  if (o.sm) l.push(`safe mode until ${o.sm}${o.sm > tick ? ` (${o.sm - tick} left)` : ''}`);
+  if (o.st) l.push(o.t === 'ruin' ? `was ${o.st}` : `${o.st} ${o.p}%`);
+  if (o.a) l.push('actions: ' + Object.entries(o.a).map(([k, v]) => Array.isArray(v) ? `${k} → ${v.join(',')}` : k).join(', '));
+  if (o.say) l.push(`says "${o.say}"`);
+  return l.join('\n');
+}
+
+// ---- controls -------------------------------------------------------------
+function setTick(t) { tick = Math.max(D.from, Math.min(D.to, t)); draw(); }
+function setPlaying(p) { playing = p; $('play').textContent = p ? 'Pause' : 'Play'; if (p) { last = performance.now(); acc = 0; requestAnimationFrame(loop); } }
+let last = 0, acc = 0;
+function loop(now) {
+  if (!playing) return;
+  acc += (now - last) / 1000 * Number($('speed').value); last = now;
+  const steps = Math.floor(acc);
+  if (steps > 0) {
+    acc -= steps;
+    if (tick >= D.to) { setPlaying(false); return; }
+    setTick(tick + steps);
+  }
+  requestAnimationFrame(loop);
+}
+$('play').onclick = () => { if (tick >= D.to) setTick(D.from); setPlaying(!playing); };
+$('back1').onclick = () => setTick(tick - 1);
+$('back10').onclick = () => setTick(tick - 10);
+$('fwd1').onclick = () => setTick(tick + 1);
+$('fwd10').onclick = () => setTick(tick + 10);
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' && e.target.type !== 'range' && e.target.type !== 'checkbox') return;
+  if (e.key === ' ') { e.preventDefault(); $('play').click(); }
+  else if (e.key === 'ArrowLeft') { e.preventDefault(); setTick(tick - (e.shiftKey ? 10 : 1)); }
+  else if (e.key === 'ArrowRight') { e.preventDefault(); setTick(tick + (e.shiftKey ? 10 : 1)); }
+});
+const roomSel = $('room');
+roomSel.innerHTML = `<option value="all">all (${roomNames.length})</option>` + roomNames.map(r => `<option>${r}</option>`).join('');
+roomSel.onchange = () => { focus = roomSel.value; ts = focus === 'all' ? ts : Math.max(ts, 14); $('zoom').value = ts; resize(); renderMarkers(); draw(); };
+$('zoom').oninput = () => { ts = Number($('zoom').value); resize(); draw(); };
+for (const el of ['work', 'roads']) $(el).onchange = draw;
+$('filter').oninput = () => { renderMarkers(); drawTimeline(); };
+for (const c of document.querySelectorAll('[data-kind]')) c.onchange = () => { renderMarkers(); drawTimeline(); };
+addEventListener('resize', drawTimeline);
+
+// ---- start ----------------------------------------------------------------
+document.title = `${D.title} · replay`;
+$('title').textContent = `${D.title} (${D.shard})`;
+$('sub').textContent = `ticks ${D.from}–${D.to}${D.base ? ` · base ${D.base}` : ''} · ${roomNames.length} rooms`;
+$('legend').innerHTML = D.users.map((u, i) => `<span style="--c:${userColor(i)}"></span>`).join('');
+[...$('legend').children].forEach((s, i) => { s.textContent = D.users[i] + (i === 0 ? ' (you)' : ''); });
+const params = new URLSearchParams(location.hash.slice(1));
+if (params.get('room') && D.rooms[params.get('room')]) { focus = params.get('room'); roomSel.value = focus; ts = 14; $('zoom').value = ts; }
+if (params.get('t')) tick = Math.max(D.from, Math.min(D.to, Number(params.get('t')) || D.from));
+else { const first = D.markers.find(m => m.kind !== 'entered'); if (first) tick = Math.max(D.from, first.tick - 30); }
+// Fit "all" to the window width when it's the first view.
+// The first "all" view fits every room in the window.
+if (focus === 'all') {
+  const v = $('view');
+  ts = Math.max(3, Math.min(12, Math.floor((v.clientWidth - 4) / ((maxX - minX + 1) * 50)), Math.floor((v.clientHeight - 4) / ((maxY - minY + 1) * 50))));
+  $('zoom').value = ts;
+}
+resize(); renderMarkers(); draw();
+if (focus === 'all') scrollToRoom(D.target);
+</script>
+</body>
+</html>

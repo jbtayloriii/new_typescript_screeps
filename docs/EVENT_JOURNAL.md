@@ -40,6 +40,10 @@ node scripts/capture-event.js --shard shard1 --room W12S15 --from 75251500 --to 
     --base W11S14 --kind attack --task W11S14_squad_46     # by hand, without a journal
 ```
 
+For a moment you found in the website's history view, without a directive:
+`node scripts/record-history.js 'https://screeps.com/a/#!/history/shard1/W12S15?t=75251900'`
+records 500 ticks before and 1,500 after that tick the same way (`--follow` to follow our creeps).
+
 `capture-event.js` works out the ticks from the directive (`createdAt` to `endedAt` or now, plus
 200 ticks either side). Finished directives are deleted from Memory after 5,000 ticks, so after
 that it uses the journal instead. It downloads history for the target room, the base, and a
@@ -56,8 +60,30 @@ data/recordings/events/<shard>/<date>_<room>_<kind>[_<directive>]/
   terrain/<room>.json
   history/<room>/    <room>_<tick>.json, 100 ticks each
   reports/           timeline.txt, and attack.txt for military directives
+  replay.html        the replay page (below)
 ```
 
 A missing chunk (404) isn't an error: the server keeps no history for stretches when nothing
 happens in a room, and old history ages out. How long it keeps history varies by room, from about
 35,000 ticks to 300,000 ticks. Capture an event within 36 hours to be safe.
+
+## Replay page
+
+`node scripts/build-replay.js <event folder>` writes `replay.html` (`capture-event.js` runs it
+automatically). It's one self-contained file that you open from disk:
+
+- Every captured room is drawn at its map position, so creeps can be watched moving between rooms.
+  The room selector zooms into one.
+- Creeps are coloured by owner, with a red arc for damage. Lines show attack (red), ranged attack
+  (blue) and heal (green), and a ring shows a ranged mass attack. "work actions" adds harvest,
+  build, repair and upgrade. Hovering a tile shows its objects: hits, body, energy, time to live
+  and actions.
+- Key moments sit on the timeline and in a filterable list: deaths ("killed" only if the creep was
+  damaged, since history doesn't say why it's gone), structures destroyed, controller and safe mode
+  changes, the event's creeps entering rooms, and journal events. Click one to jump to it.
+- Keys: Space to play or pause, ← and → to step 1 tick, Shift for 10. The URL keeps the tick
+  (`#t=75251961&room=W12S15`), so a bookmark returns to the same moment.
+
+The build script cleans the history with `replay()` in `scripts/lib/history.js` and stores a full
+state every 100 ticks plus per-tick changes, so seeking is quick. The page shows only game state.
+Why the bot did something (tasks, intents) needs the flight recorder in [ROOM_REPLAY.md](ROOM_REPLAY.md).
