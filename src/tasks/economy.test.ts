@@ -32,6 +32,15 @@ describe('computeEconomy', () => {
         expect(computeEconomy(remote, new Map([['rm', [miner(5)]]])).incomePerTick).toBe(10);
     });
 
+    test('remote miners are capped per source, so a replacement does not count twice', () => {
+        const remote: TaskMemory[] = [{ name: 'rm', roomName: 'W1N1', type: 'remoteMine', targetRoom: 'W1N2' }];
+        const miner = (w: number, targetId: string) => creep({ [WORK]: w, [MOVE]: 3 },
+            { memory: { taskName: 'rm', baseRoomName: 'W1N1', role: 'miner', targetId: targetId as Id<Source> } });
+        // Old and new miner on rs1, one on rs2
+        expect(computeEconomy(remote, new Map([['rm', [miner(5, 'rs1'), miner(5, 'rs1'), miner(5, 'rs2')]]])).incomePerTick).toBe(20);
+        expect(computeEconomy(remote, new Map([['rm', [miner(3, 'rs1'), miner(3, 'rs1')]]])).incomePerTick).toBe(5);
+    });
+
     test('spawning creeps are not income yet', () => {
         expect(computeEconomy(tasks, new Map([['m', [creep({ [WORK]: 5 }, { spawning: true })]]])).incomePerTick).toBe(0);
     });

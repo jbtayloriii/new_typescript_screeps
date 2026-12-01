@@ -55,14 +55,21 @@ export function computeEconomy(
                     HARVEST_POWER * (work(miners) + work(harvesters) * HARVESTER_DUTY_CYCLE));
                 break;
             }
-            case 'remoteMine':
-                // Miners with more than 3 WORK only exist while the room is reserved (10/tick).
+            case 'remoteMine': {
+                // Capped per source, so a miner and its early replacement don't count twice.
+                const bySource = new Map<string, MyCreepSnapshot[]>();
                 for (const miner of creeps.filter(c => c.memory.role === 'miner')) {
-                    const minerWork = work([miner]);
-                    const cap = minerWork > 3 ? OWNED_SOURCE_ENERGY_PER_TICK : REMOTE_SOURCE_ENERGY_PER_TICK;
-                    income += Math.min(cap, HARVEST_POWER * minerWork);
+                    const key = miner.memory.targetId ?? miner.name;
+                    bySource.set(key, [...(bySource.get(key) ?? []), miner]);
+                }
+                for (const miners of bySource.values()) {
+                    // Miners with more than 3 WORK only exist while the room is reserved (10/tick).
+                    const reserved = miners.some(m => work([m]) > 3);
+                    const cap = reserved ? OWNED_SOURCE_ENERGY_PER_TICK : REMOTE_SOURCE_ENERGY_PER_TICK;
+                    income += Math.min(cap, HARVEST_POWER * work(miners));
                 }
                 break;
+            }
         }
         if (task.type !== 'upgrade') {
             upkeep += creeps.reduce((sum, c) => sum + partsCost(c), 0) / CREEP_LIFE_TIME;
