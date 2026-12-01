@@ -36,6 +36,20 @@ describe('remoteMineTask.getSpawnRequests', () => {
         expect(requests.filter(r => r.memory?.role === 'hauler')).toHaveLength(2);
     });
 
+    test('requests a replacement miner once the current one would die before a new one arrives', () => {
+        const home = aRoom('W1N1').withTick(1000).withEnergy(800, 800).withSpawn(10, 10, { energy: 0 }).build();
+        const miner = (ticksToLive: number) => aRoom('W1N2').withMyCreep('m', 10, 11, {
+            memory: member({ role: 'miner', targetId: 'rs1' as Id<Source> }),
+            activeParts: { [WORK]: 3, [MOVE]: 3 }, ticksToLive,
+        }).build().creepsPresent;
+        const minerRequests = (ticksToLive: number) => remoteMineTask.getSpawnRequests(task, aTaskContext(home, {
+            creeps: miner(ticksToLive), intel: { W1N2: intel() }, baseMemory: aBaseMemory({ remoteDistances: { rs1: 40 } }),
+        })).filter(r => r.memory?.role === 'miner');
+        // 6 parts spawn in 18 ticks, then 40 tiles at 1 tick each: replace below 58 ticks to live
+        expect(minerRequests(58)).toEqual([]);
+        expect(minerRequests(57)).toEqual([expect.objectContaining({ memory: { role: 'miner', targetId: 'rs1' } })]);
+    });
+
     test('requests nothing while threatened', () => {
         expect(remoteMineTask.getSpawnRequests(task, ctx({ intel: intel({ hostilesLastSeen: 990 }) }))).toEqual([]);
     });

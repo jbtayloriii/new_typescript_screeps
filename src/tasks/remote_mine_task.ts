@@ -7,6 +7,7 @@ import { buildBody } from "spawning/body";
 import { Behavior, deliverEnergy, runWorker, stepToIntents } from "./behaviors";
 import { OWNED_SOURCE_ENERGY_PER_TICK, REMOTE_SOURCE_ENERGY_PER_TICK } from "./economy";
 import { collectEnergy } from "./haul_task";
+import { isRetiring } from "./mine_task";
 import { planRemoteRoads, remoteRoadStage, RemoteRoadStage } from "./remote_roads";
 import { BodyPattern, RemoteMineTaskMemory, SpawnRequest, TaskContext, TaskDefinition } from "./types";
 
@@ -236,7 +237,7 @@ export function roadWork(creep: MyCreepSnapshot, room: RoomSnapshot | undefined,
 
 /**
  * Mines a nearby room's sources and hauls the energy home. Miners are spawned already assigned
- * to a source (`memory.targetId`).
+ * to a source (`memory.targetId`), and replaced early so the new one arrives as the old one dies.
  * - From RESERVER_MIN_CAPACITY, a reserver keeps the room reserved, which doubles the sources'
  *   energy. While reserved, miners are bigger and build and keep up a container at each source.
  * - Roads are built in stages once the remote proves stable (see `tasks/remote_roads.ts`), along
@@ -253,7 +254,9 @@ export const remoteMineTask: TaskDefinition<RemoteMineTaskMemory> = {
         const sources = remoteSources(task, ctx);
         const requests: SpawnRequest[] = [];
         for (const source of sources) {
-            if (!ctx.creeps.some(c => c.memory.role === 'miner' && c.memory.targetId === source.id)) {
+            // Replace a miner early, so its successor arrives as it dies (see `isRetiring`).
+            const distance = ctx.baseMemory.remoteDistances?.[source.id] ?? REMOTE_DISTANCE_ESTIMATE;
+            if (!ctx.creeps.some(c => c.memory.role === 'miner' && c.memory.targetId === source.id && !isRetiring(c, distance))) {
                 requests.push({
                     taskName: task.name, priority: REMOTE_MINER_PRIORITY,
                     body: reserved ? RESERVED_REMOTE_MINER_BODY : REMOTE_MINER_BODY,
