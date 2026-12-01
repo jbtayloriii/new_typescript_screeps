@@ -2,6 +2,7 @@ import { RoomSnapshot } from "snapshot/types";
 import { WorldSnapshot } from "snapshot/world";
 import { IntelMap, RoomIntel } from "./types";
 import { StructureSnapshot } from "snapshot/types";
+import { lootableEnergy } from "tasks/energy_piles";
 
 /**
  * Hostile structures an attack has to destroy: owned by someone else, not counting walls,
@@ -41,6 +42,9 @@ export function recordIntel(room: RoomSnapshot, previous: RoomIntel | undefined)
         keeperLairs: room.structures.filter(s => s.structureType === STRUCTURE_KEEPER_LAIR).length,
         invaderCores: room.structures.filter(s => s.structureType === STRUCTURE_INVADER_CORE).length,
         hostileStructures: room.structures.filter(isAttackableHostileStructure).length,
+        hostileTowers: room.structures.filter(s => s.structureType === STRUCTURE_TOWER && s.owner === 'other'
+            && (s.store?.energy ?? 0) >= TOWER_ENERGY_COST).length,
+        loot: lootableEnergy(room),
         hostileOwners: [...new Set(combat.map(h => h.owner))],
         hostileCombatCreeps: combat.length,
         hostilesLastSeen: combat.length > 0 ? room.tick : previous?.hostilesLastSeen,

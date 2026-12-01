@@ -1,6 +1,6 @@
 import { describe, expect, test } from '@jest/globals';
 import { INTEL_UPDATE_INTERVAL, recordIntel, roomsNeedingIntel } from './record_intel';
-import { aRoom } from 'testing/builders/room_snapshot_builder';
+import { aRoom, energy } from 'testing/builders/room_snapshot_builder';
 import { worldOf } from 'testing/builders/world';
 
 describe('recordIntel', () => {
@@ -21,10 +21,25 @@ describe('recordIntel', () => {
             invaderCores: 0,
             // Keeper lairs aren't structures an attack has to clear
             hostileStructures: 0,
+            hostileTowers: 0,
+            loot: 0,
             hostileOwners: ['Invader'],
             hostileCombatCreeps: 1,
             hostilesLastSeen: 500,
         });
+    });
+
+    test('records towers that can fire, and the energy a looter could take', () => {
+        const room = aRoom('W1N2')
+            .withTower(10, 10, { owner: 'other', energy: 500 })
+            .withTower(12, 12, { owner: 'other', energy: 0 })
+            .withTower(14, 14, { owner: 'me', energy: 500 })
+            .withStructure(STRUCTURE_CONTAINER, 20, 20, { owner: 'none', store: energy(700, 2000) })
+            .withRuin(30, 30, 5000)
+            // Under their rampart: withdrawing is refused.
+            .withRuin(31, 31, 9000).withStructure(STRUCTURE_RAMPART, 31, 31, { owner: 'other' })
+            .build();
+        expect(recordIntel(room, undefined)).toMatchObject({ hostileTowers: 1, loot: 5700 });
     });
 
     test('keeps when hostiles were last seen after they leave', () => {

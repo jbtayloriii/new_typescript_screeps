@@ -22,6 +22,10 @@ export interface RoomIntel {
     readonly invaderCores?: number;
     /** Other players' (or NPCs') structures worth attacking: spawns, towers, extensions, ... */
     readonly hostileStructures?: number;
+    /** Other players' (or NPCs') towers holding enough energy to fire. */
+    readonly hostileTowers?: number;
+    /** Energy a looter could take: containers, ruins, tombstones and drops not under an enemy rampart. */
+    readonly loot?: number;
     /** Owners of the hostile combat creeps seen at `lastSeen` (e.g. "Invader" for NPCs). */
     readonly hostileOwners?: readonly string[];
     /** Hostile creeps with attack or ranged attack parts seen at `lastSeen`. */

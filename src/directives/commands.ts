@@ -17,6 +17,7 @@ import { formatEvent } from "journal/journal";
  *   cmd.remoteMine('W1N2')                remote mine W1N2 from the closest base
  *   cmd.scout('W5N5', { base: 'W1N1' })   scout a room from a given base
  *   cmd.claim('W2N3', { x: 20, y: 25 })   claim a room, with the first spawn at (20, 25)
+ *   cmd.loot('W4N4')                      carry a room's loose energy home
  *   cmd.list() / cmd.list(true)           active directives / including finished ones
  *   cmd.cancel('d3')                      cancel a directive
  *   cmd.layout('W1N1')                    print a base's planned layout and show it in the room
@@ -30,6 +31,7 @@ export interface Commands {
     scout(room: RoomName, opts?: { base?: RoomName }): string;
     claim(room: RoomName, opts?: { base?: RoomName, x?: number, y?: number, force?: boolean }): string;
     evaluate(room: RoomName, opts?: { base?: RoomName, x?: number, y?: number }): string;
+    loot(room: RoomName, opts?: { base?: RoomName }): string;
     attack(room: RoomName, opts?: { base?: RoomName, size?: number }): string;
     defend(room: RoomName, opts?: { base?: RoomName, size?: number }): string;
     escort(directiveId: string, opts?: { size?: number }): string;
@@ -43,6 +45,8 @@ export const HELP = `Directives (empire-level goals):
   cmd.claim(room, { base?, x?, y?, force? })  claim a room: scout, check, wait for the base to be
                                        ready (force skips that), claim, build the spawn; x/y place it
   cmd.evaluate(room, { base?, x?, y? })   dry run of a claim: spawn tile, distances, checks
+  cmd.loot(room, { base? })            carry a room's loose energy home (containers, ruins, tombstones,
+                                       drops); waits while it's defended. Attacks loot automatically.
   cmd.attack(room, { base?, size? })   send a squad to clear a room (default 4 creeps)
   cmd.defend(room, { base?, size? })   send a squad to keep a room clear (default 2)
   cmd.escort(id, { size? })            guard another directive's creeps (e.g. a claim)
@@ -50,7 +54,7 @@ export const HELP = `Directives (empire-level goals):
   cmd.cancel(id)                       cancel a directive
   cmd.layout(room, 'off'?)             print a base's layout and warnings; show it in the room
   cmd.journal(count?, room?)           the last journal events (attacks, defenses, claims), default 20
-Flags: yellow = remote mine, white = scout, purple = claim (spawn on the flag). Remove the flag to cancel.
+Flags: yellow = remote mine, white = scout, purple = claim (spawn on the flag), orange = loot. Remove the flag to cancel.
 
 Visuals (HUD, switches off after 200 ticks):
   cmd.visuals()                        list rooms with visuals on
@@ -206,6 +210,12 @@ export function createCommands(
             return events.length === 0 ? 'No journal events.' : events.map(formatEvent).join('\n');
         },
 
+        loot(room, opts = {}) {
+            if (isValidRoomName(room) && !getMemory().intel?.[room]) {
+                return `No intel for ${room}: run cmd.scout('${room}') first.`;
+            }
+            return addDirective('loot', room, opts.base);
+        },
         attack: (room, opts = {}) => addDirective('attack', room, opts.base, undefined, { size: opts.size }),
         defend: (room, opts = {}) => addDirective('defend', room, opts.base, undefined, { size: opts.size }),
         escort(directiveId, opts = {}) {

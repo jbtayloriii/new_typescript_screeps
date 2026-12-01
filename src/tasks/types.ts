@@ -14,7 +14,7 @@ import { DirectiveMap } from "directives/types";
  * `memory.taskName` matches.
  */
 
-export type TaskType = 'mine' | 'haul' | 'upgrade' | 'build' | 'repair' | 'scout' | 'remoteMine' | 'claim' | 'squad';
+export type TaskType = 'mine' | 'haul' | 'upgrade' | 'build' | 'repair' | 'scout' | 'remoteMine' | 'claim' | 'loot' | 'squad';
 
 interface TaskMemoryBase {
     /** Unique name, e.g. "W1N1_harvest_3". Creeps refer to their task by this name. */
@@ -64,6 +64,13 @@ export interface ClaimTaskMemory extends TaskMemoryBase {
     readonly directiveId: string;
 }
 
+/** Carries another room's loose energy home: containers, ruins, tombstones, drops. Runs a loot directive. */
+export interface LootTaskMemory extends TaskMemoryBase {
+    readonly type: 'loot';
+    readonly targetRoom: RoomName;
+    readonly directiveId: string;
+}
+
 /** A combat squad running an attack, defend or escort directive (see `military/squad_task.ts`). */
 export interface SquadTaskMemory extends TaskMemoryBase {
     readonly type: 'squad';
@@ -93,6 +100,7 @@ export type TaskMemory =
     | ScoutTaskMemory
     | RemoteMineTaskMemory
     | ClaimTaskMemory
+    | LootTaskMemory
     | SquadTaskMemory;
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;

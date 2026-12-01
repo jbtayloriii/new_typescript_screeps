@@ -3,6 +3,7 @@ import { SpawnPlan, SpawnQueueStatus } from "spawning/plan_spawns";
 import { upgradeWorkBudget } from "tasks/economy";
 import { isMiner } from "tasks/mine_task";
 import { isRemoteThreatened } from "tasks/remote_mine_task";
+import { lootDanger, lootLeft } from "tasks/loot_task";
 import { staleNeighbors } from "tasks/scout_task";
 import { currentSquadState } from "military/squad_task";
 import { EconomySummary, SpawnRequest, TaskContext, TaskMemory, TaskType } from "tasks/types";
@@ -153,6 +154,12 @@ function taskDetail(
         }
         case 'remoteMine':
             return isRemoteThreatened(task, input.contextFor(task)) ? 'paused: hostiles' : undefined;
+        case 'loot': {
+            const ctx = input.contextFor(task);
+            const danger = lootDanger(task, ctx);
+            const left = lootLeft(task, ctx);
+            return danger ? `waiting: ${danger}` : left === 'unknown' ? 'looking' : `${left} left`;
+        }
         case 'squad': {
             const states = ['rallying', 'engaged', 'retreating'];
             const state = creeps.length > 0 ? states[currentSquadState(creeps)] : 'spawning';

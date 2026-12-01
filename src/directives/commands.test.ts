@@ -30,6 +30,14 @@ describe('console commands', () => {
         expect(cmd.scout('W5N5')).toContain('Already exists: d0');
     });
 
+    test('loot needs intel for the room', () => {
+        const { memory, cmd } = setup();
+        expect(cmd.loot('W2N1')).toBe("No intel for W2N1: run cmd.scout('W2N1') first.");
+        memory.intel = { W2N1: { lastSeen: 50, sources: [], keeperLairs: 0, hostileCombatCreeps: 0, loot: 3000 } };
+        expect(cmd.loot('W2N1', { base: 'W1N1' })).toBe('Created d0 loot W2N1 [active] from W1N1 (manual)');
+        expect(cmd.loot('nowhere')).toBe('Invalid room name: nowhere');
+    });
+
     test('list and cancel', () => {
         const { cmd, setTick } = setup();
         expect(cmd.list()).toBe('No directives.');

@@ -45,7 +45,8 @@ const CONTAINER_REPAIR_BELOW = 0.5;
 /** Haulers repair road tiles below this fraction of max hits as they pass. */
 const ROAD_REPAIR_BELOW = 0.6;
 
-const ROOM_CENTER_RANGE = 20;
+/** Creeps sent to a room aim for anywhere within this range of its center (off the exit tiles). */
+export const ROOM_CENTER_RANGE = 20;
 
 /** The remote room's reservation: who holds it and for how many more ticks (live, else from intel). */
 export function remoteReservation(task: RemoteMineTaskMemory, ctx: TaskContext): { username: string, ticksLeft: number } | null {
@@ -133,7 +134,7 @@ function samePos(a: Pos, b: Pos): boolean {
     return a.x === b.x && a.y === b.y && a.roomName === b.roomName;
 }
 
-function moveToRoom(creep: MyCreepSnapshot, roomName: RoomName): Intent {
+export function moveToRoom(creep: MyCreepSnapshot, roomName: RoomName): Intent {
     return { kind: 'move', creepName: creep.name, target: { x: 25, y: 25, roomName }, range: ROOM_CENTER_RANGE };
 }
 
@@ -196,7 +197,7 @@ function gatherRemote(task: RemoteMineTaskMemory, ctx: TaskContext, haulers: rea
 }
 
 /** Carries energy home: walks to the base, then delivers like a normal hauler. */
-function deliverHome(home: RoomSnapshot): Behavior {
+export function deliverHome(home: RoomSnapshot): Behavior {
     return (creep) => {
         if (creep.pos.roomName === home.name) {
             return deliverEnergy(creep, home);

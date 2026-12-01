@@ -4,6 +4,9 @@ import { findClosestByRange, getRange } from "snapshot/queries";
 import { MyCreepSnapshot, RoomSnapshot, SourceSnapshot, StructureSnapshot } from "snapshot/types";
 import { needsRepair } from "defense/repair_targets";
 import { priorityOf } from "base/construction";
+import { isControllerContainer, MIN_PICKUP } from "./energy_piles";
+
+export { CONTROLLER_CONTAINER_RANGE, isControllerContainer, MIN_PICKUP } from "./energy_piles";
 
 /**
  * Shared creep behaviors for tasks. Each behavior is a pure function of a creep and the room it
@@ -26,21 +29,8 @@ export type Behavior = (creep: MyCreepSnapshot, room: RoomSnapshot) => CreepStep
 /** Stores must hold at least this much energy before creeps withdraw from them. */
 export const MIN_STORE_WITHDRAW_ENERGY = 100;
 
-/** Ignore dropped piles smaller than this, so creeps don't make trips for scraps. */
-export const MIN_PICKUP = 50;
-
 /** Structures at or below this many hits are repaired first. */
 export const CRITICAL_REPAIR_HITS = 100;
-
-/** A container within this range of the controller is the upgraders' container. */
-export const CONTROLLER_CONTAINER_RANGE = 3;
-
-/** True for the container upgraders draw from (near the controller). */
-export function isControllerContainer(structure: StructureSnapshot, room: RoomSnapshot): boolean {
-    return structure.structureType === STRUCTURE_CONTAINER
-        && room.controller !== null
-        && getRange(structure.pos, room.controller.pos) <= CONTROLLER_CONTAINER_RANGE;
-}
 
 /** Where delivered energy goes, highest priority tier first. */
 const DELIVERY_TIERS: readonly ((s: StructureSnapshot, room: RoomSnapshot) => boolean)[] = [

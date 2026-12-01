@@ -2,13 +2,13 @@ import type { ClaimEvaluation } from "./spawn_position";
 
 /**
  * A directive is a persistent, high-level goal for the empire: "remote-mine W1N2", "scout W5N5",
- * "claim W2N3". Directives come from the automatic planners, console commands (`cmd.*`) or flags,
+ * "claim W2N3", "loot W4N4". Directives come from the automatic planners, console commands (`cmd.*`) or flags,
  * and all go through the same path: directive → a task in the assigned base → intents.
  *
  * Saved in `Memory.directives[id]`.
  */
 
-export type DirectiveType = 'remoteMine' | 'scout' | 'claim' | 'attack' | 'defend' | 'escort';
+export type DirectiveType = 'remoteMine' | 'scout' | 'claim' | 'loot' | 'attack' | 'defend' | 'escort';
 
 /** Directive types run by a combat squad (see `military/`). */
 export type MilitaryDirectiveType = 'attack' | 'defend' | 'escort';

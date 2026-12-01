@@ -2,6 +2,7 @@ import { buildTask } from "./build_task";
 import { claimTask } from "./claim_task";
 import { squadTask } from "military/squad_task";
 import { haulTask } from "./haul_task";
+import { lootTask } from "./loot_task";
 import { mineTask } from "./mine_task";
 import { remoteMineTask } from "./remote_mine_task";
 import { repairTask } from "./repair_task";
@@ -21,6 +22,7 @@ const TASK_DEFINITIONS: TaskDefinitions = {
     scout: scoutTask,
     remoteMine: remoteMineTask,
     claim: claimTask,
+    loot: lootTask,
     squad: squadTask,
 };
 

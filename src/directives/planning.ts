@@ -53,6 +53,15 @@ export const MAX_DIRECTIVE_DISTANCE = 10;
 /** Energy capacity a base needs to run a combat squad. */
 export const MILITARY_MIN_CAPACITY = 550;
 
+/** An attack that leaves at least this much lootable energy gets an automatic loot directive. */
+export const AUTO_LOOT_MIN_ENERGY = 2000;
+
+/** A loot directive is done once its room is seen with less than this left. */
+export const LOOT_DONE_BELOW = 300;
+
+/** A loot directive gives up after this long (e.g. the room stays defended). */
+export const LOOT_TIMEOUT = 10000;
+
 /** A defended room counts as safe once no hostiles have been seen there for this long. */
 export const DEFEND_CLEAR_TICKS = 100;
 
@@ -73,7 +82,9 @@ export function autoDefendSize(room: { hostileCombatCreeps: number, invaderCores
 /**
  * The empire-level step, run once per tick before the bases. All pure:
  * 1. Flags: new directive flags create directives; removed flags cancel theirs.
- * 2. Finish directives whose goal is met or impossible (and remove their flags).
+ * 2. Finish directives whose goal is met or impossible (and remove their flags). An attack that
+ *    clears its room with AUTO_LOOT_MIN_ENERGY or more left there gets a loot directive from the
+ *    same base, to carry the energy home.
  * 3. Assign pending directives to the closest suitable base.
  * 4. Claims move through their phases (scouting → evaluating → claiming → building; see
  *    `claim_phases.ts`), which can cancel or hold them.
@@ -125,6 +136,14 @@ export function planDirectives(input: DirectivePlanInput): DirectiveChanges {
             ending.add(d.id);
             if (d.flagName && flagNames.has(d.flagName)) {
                 intents.push({ kind: 'removeFlag', flagName: d.flagName });
+            }
+            const loot = intel[d.targetRoom]?.loot ?? 0;
+            const looting = live.some(l => l.type === 'loot' && l.targetRoom === d.targetRoom && !ending.has(l.id));
+            if (d.type === 'attack' && loot >= AUTO_LOOT_MIN_ENERGY && !looting) {
+                create.push({
+                    type: 'loot', targetRoom: d.targetRoom, source: 'auto', baseRoomName: d.baseRoomName,
+                    reason: `${loot} energy left after attack ${d.id}`,
+                });
             }
         }
     }
@@ -316,6 +335,15 @@ function finishedReason(d: Directive, input: DirectivePlanInput): string | null 
                 return 'room has no controller';
             }
             return null;
+        }
+        case 'loot': {
+            if (input.bases.some(b => b.roomName === d.targetRoom)) {
+                return 'room is now a base';
+            }
+            if (room && room.lastSeen >= d.createdAt && (room.loot ?? 0) < LOOT_DONE_BELOW) {
+                return 'looted';
+            }
+            return world.tick - d.createdAt >= LOOT_TIMEOUT ? `gave up after ${LOOT_TIMEOUT} ticks` : null;
         }
         case 'attack': {
             const cleared = room && room.lastSeen >= d.createdAt

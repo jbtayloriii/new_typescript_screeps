@@ -78,7 +78,7 @@ export function planTasks(input: PlanTasksInput): TaskChanges {
     const activeIds = new Set(input.directives.map(d => d.id));
     for (const task of tasks) {
         const directiveId = 'directiveId' in task ? task.directiveId : undefined;
-        const directiveDriven = task.type === 'remoteMine' || task.type === 'claim' || task.type === 'squad'
+        const directiveDriven = task.type === 'remoteMine' || task.type === 'claim' || task.type === 'loot' || task.type === 'squad'
             || (task.type === 'scout' && task.targetRoom);
         if (directiveDriven && (!directiveId || !activeIds.has(directiveId))) {
             remove.push(task.name);

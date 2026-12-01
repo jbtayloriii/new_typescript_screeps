@@ -6,6 +6,7 @@ import { DirectiveSpec, DirectiveType } from "./types";
  * - Yellow: remote mine the flag's room.
  * - White: scout the flag's room.
  * - Purple: claim the flag's room, with the first spawn on the flag's tile.
+ * - Orange: loot the flag's room (carry its loose energy home).
  * Removing the flag cancels its directive; the flag is removed when its directive is done.
  * Other colors are left alone, so flags can still be used for anything else.
  */
@@ -13,6 +14,7 @@ export const FLAG_DIRECTIVE_TYPES: Partial<Record<ColorConstant, DirectiveType>>
     [COLOR_YELLOW]: 'remoteMine',
     [COLOR_WHITE]: 'scout',
     [COLOR_PURPLE]: 'claim',
+    [COLOR_ORANGE]: 'loot',
 };
 
 /** The directive a flag asks for, or null if its color isn't a directive color. */

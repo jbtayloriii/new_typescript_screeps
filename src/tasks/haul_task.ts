@@ -2,7 +2,8 @@ import { findClosestByRange, getRange } from "snapshot/queries";
 import { MyCreepSnapshot, Pos, RoomSnapshot } from "snapshot/types";
 import { buildBody } from "spawning/body";
 import { actOrApproach } from "intents/helpers";
-import { Behavior, deliverEnergy, isControllerContainer, MIN_PICKUP, runWorker, WorkerState } from "./behaviors";
+import { Behavior, deliverEnergy, runWorker, WorkerState } from "./behaviors";
+import { EnergyPile, findPiles, FindPilesOptions } from "./energy_piles";
 import { DEFAULT_SOURCE_DISTANCE, isRetiring, needsHauling } from "./mine_task";
 import { OWNED_SOURCE_ENERGY_PER_TICK } from "./economy";
 import { BodyPattern, HaulTaskMemory, MineTaskMemory, SpawnRequest, TaskContext, TaskDefinition } from "./types";
@@ -72,65 +73,6 @@ export function maxHaulers(ctx: TaskContext): number {
     return 2 * haulingMines(ctx).length + 1;
 }
 
-/** One entity holding energy on a tile. */
-interface PilePart {
-    readonly id: Id<Resource> | Id<Tombstone> | Id<StructureContainer>;
-    readonly kind: 'drop' | 'tombstone' | 'container';
-    readonly amount: number;
-}
-
-/**
- * Everything a hauler can collect from on one tile: dropped energy, a tombstone and a
- * (non-controller) container. A full container under a miner overflows onto its tile, and a
- * creep that dies there leaves its tombstone on it too, so they're one pile: haulers are shared
- * out by the tile's total, and take from the drop first (it decays every tick), then the
- * tombstone (it expires), then the container (it keeps).
- */
-interface EnergyPile {
-    /** What haulers remember: the longest-lived part (container, then tombstone, then drop), so it outlasts the others. */
-    readonly id: string;
-    readonly pos: Pos;
-    readonly amount: number;
-    /** In the order to take from them. */
-    readonly parts: readonly PilePart[];
-}
-
-const TAKE_ORDER: readonly PilePart['kind'][] = ['drop', 'tombstone', 'container'];
-
-/** Groups the room's collectable energy by tile, keeping tiles with at least MIN_PICKUP in all. */
-function findPiles(room: RoomSnapshot): EnergyPile[] {
-    const byTile = new Map<string, { pos: Pos, parts: PilePart[] }>();
-    const add = (pos: Pos, part: PilePart) => {
-        if (part.amount <= 0) {
-            return;
-        }
-        const key = `${pos.x},${pos.y}`;
-        const tile = byTile.get(key) ?? { pos, parts: [] };
-        tile.parts.push(part);
-        byTile.set(key, tile);
-    };
-    for (const d of room.droppedResources.filter(d => d.resourceType === RESOURCE_ENERGY)) {
-        add(d.pos, { id: d.id, kind: 'drop', amount: d.amount });
-    }
-    for (const t of room.tombstones) {
-        add(t.pos, { id: t.id, kind: 'tombstone', amount: t.energy });
-    }
-    for (const s of room.structures.filter(s => s.structureType === STRUCTURE_CONTAINER && !isControllerContainer(s, room))) {
-        add(s.pos, { id: s.id as Id<StructureContainer>, kind: 'container', amount: s.store?.energy ?? 0 });
-    }
-
-    const piles: EnergyPile[] = [];
-    for (const { pos, parts } of byTile.values()) {
-        const amount = parts.reduce((sum, p) => sum + p.amount, 0);
-        if (amount < MIN_PICKUP) {
-            continue;
-        }
-        const ordered = [...parts].sort((a, b) => TAKE_ORDER.indexOf(a.kind) - TAKE_ORDER.indexOf(b.kind));
-        piles.push({ id: ordered[ordered.length - 1].id, pos, amount, parts: ordered });
-    }
-    return piles;
-}
-
 /**
  * Shares the piles between gathering haulers in one pass, in a fixed order (by name):
  * 1. Each hauler keeps its remembered pile while energy is left after the haulers before it.
@@ -170,11 +112,12 @@ function assignPiles(gatherers: readonly MyCreepSnapshot[], piles: readonly Ener
 
 /**
  * Collects from the pile `assignPiles` gives this hauler, sharing piles with the other gathering
- * haulers. On a tile with several parts it takes the drop first, then the tombstone, then the container.
+ * haulers. On a tile with several parts it takes the drop first, then the tombstone and the ruin,
+ * then the container (see `findPiles`).
  */
-export function collectEnergy(haulers: readonly MyCreepSnapshot[]): Behavior {
+export function collectEnergy(haulers: readonly MyCreepSnapshot[], opts: FindPilesOptions = {}): Behavior {
     return (creep, room) => {
-        const piles = findPiles(room);
+        const piles = findPiles(room, opts);
         // `creep` may have just switched to gathering (and had its target cleared), so use it, not its entry in `haulers`.
         const gatherers = [creep, ...haulers.filter(h => h.name !== creep.name && h.memory.state === WorkerState.GATHERING)];
         const target = assignPiles(gatherers, piles, room.name).get(creep.name);
@@ -185,14 +128,14 @@ export function collectEnergy(haulers: readonly MyCreepSnapshot[]): Behavior {
         const action = part.kind === 'drop'
             ? actOrApproach(creep.pos, target.pos, { kind: 'pickup', creepName: creep.name, targetId: part.id as Id<Resource> })
             : actOrApproach(creep.pos, target.pos, {
-                kind: 'withdraw', creepName: creep.name, targetId: part.id as Id<Tombstone | StructureContainer>, resource: RESOURCE_ENERGY,
+                kind: 'withdraw', creepName: creep.name, targetId: part.id as Id<Tombstone | Ruin | StructureContainer>, resource: RESOURCE_ENERGY,
             });
         return { action, memory: creep.memory.targetId === target.id ? undefined : { targetId: target.id as Id<_HasId> } };
     };
 }
 
 /**
- * Carries energy from source containers, dropped energy and tombstones to spawns and extensions, then
+ * Carries energy from source containers, dropped energy, tombstones and ruins to spawns and extensions, then
  * towers, then the controller container, then storage. Sized in CARRY parts to the base's mine
  * tasks (see `haulCarryNeeded`), so an undersized hauler gets help.
  */

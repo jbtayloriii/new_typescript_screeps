@@ -1,5 +1,5 @@
 import { describe, expect, test } from '@jest/globals';
-import { autoDefendSize, BaseSummary, DEFEND_CLEAR_TICKS, DirectivePlanInput, MAX_DIRECTIVE_DISTANCE, MILITARY_MIN_CAPACITY, planDirectives, SAFE_MODE_HOLD } from './planning';
+import { AUTO_LOOT_MIN_ENERGY, autoDefendSize, BaseSummary, DEFEND_CLEAR_TICKS, LOOT_DONE_BELOW, LOOT_TIMEOUT, DirectivePlanInput, MAX_DIRECTIVE_DISTANCE, MILITARY_MIN_CAPACITY, planDirectives, SAFE_MODE_HOLD } from './planning';
 import { Directive } from './types';
 import { aRoom } from 'testing/builders/room_snapshot_builder';
 import { worldOf, WorldOptions } from 'testing/builders/world';
@@ -177,6 +177,36 @@ describe('planDirectives: automatic remote mining', () => {
         const cancelled = directive({ type: 'remoteMine', targetRoom: 'W1N2', status: 'cancelled' });
         expect(planDirectives(input({ bases: statics, directives: [cancelled], intel: good, worldOpts: { exits } })).create)
             .toEqual([{ type: 'remoteMine', targetRoom: 'W2N1', source: 'auto', baseRoomName: 'W1N1' }]);
+    });
+});
+
+describe('planDirectives: loot', () => {
+    const loot = directive({ type: 'loot', status: 'active', baseRoomName: 'W1N1', createdAt: 10 });
+
+    test('done once the room is seen nearly empty after the directive began', () => {
+        expect(planDirectives(input({ directives: [loot], intel: { W5N5: intel({ lastSeen: 50, loot: 5000 }) } })).end).toEqual([]);
+        expect(planDirectives(input({ directives: [loot], intel: { W5N5: intel({ lastSeen: 5, loot: 0 }) } })).end).toEqual([]);
+        expect(planDirectives(input({ directives: [loot], intel: { W5N5: intel({ lastSeen: 50, loot: LOOT_DONE_BELOW - 1 }) } })).end)
+            .toEqual([{ id: 'd0', status: 'done', reason: 'looted' }]);
+    });
+
+    test('gives up after LOOT_TIMEOUT', () => {
+        const world = worldOf([aRoom('W1N1').withTick(10 + LOOT_TIMEOUT).build()]);
+        expect(planDirectives({ ...input({ directives: [loot], intel: { W5N5: intel({ lastSeen: 50, hostileTowers: 2, loot: 9000 }) } }), world }).end)
+            .toEqual([{ id: 'd0', status: 'done', reason: `gave up after ${LOOT_TIMEOUT} ticks` }]);
+    });
+
+    test('an attack that clears a room with energy left loots it from the same base', () => {
+        const attack = directive({ id: 'd3', type: 'attack', status: 'active', baseRoomName: 'W1N1', createdAt: 10 });
+        const cleared = (lootLeft: number) => intel({ lastSeen: 50, hostileStructures: 0, loot: lootLeft });
+        expect(planDirectives(input({ directives: [attack], intel: { W5N5: cleared(AUTO_LOOT_MIN_ENERGY) } })).create).toEqual([{
+            type: 'loot', targetRoom: 'W5N5', source: 'auto', baseRoomName: 'W1N1',
+            reason: `${AUTO_LOOT_MIN_ENERGY} energy left after attack d3`,
+        }]);
+        expect(planDirectives(input({ directives: [attack], intel: { W5N5: cleared(AUTO_LOOT_MIN_ENERGY - 1) } })).create).toEqual([]);
+        // Not while the room is still being fought over, nor when it's already being looted.
+        expect(planDirectives(input({ directives: [attack], intel: { W5N5: { ...cleared(9000), hostileStructures: 1 } } })).create).toEqual([]);
+        expect(planDirectives(input({ directives: [attack, { ...loot, id: 'd4' }], intel: { W5N5: cleared(9000) } })).create).toEqual([]);
     });
 });
 

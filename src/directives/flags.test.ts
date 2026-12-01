@@ -8,6 +8,7 @@ describe('parseFlag', () => {
         expect(parseFlag(flag(COLOR_YELLOW))).toEqual({ type: 'remoteMine', targetRoom: 'W2N2', source: 'flag', flagName: 'f', spawnPos: undefined });
         expect(parseFlag(flag(COLOR_WHITE))?.type).toBe('scout');
         expect(parseFlag(flag(COLOR_PURPLE))).toMatchObject({ type: 'claim', spawnPos: { x: 20, y: 30 } });
+        expect(parseFlag(flag(COLOR_ORANGE))?.type).toBe('loot');
     });
 
     test('ignores other colors', () => {
