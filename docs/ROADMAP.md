@@ -164,7 +164,7 @@ base room.
       3 of the controller, off every road and planned structure, leaving one road tile for the
       filler) are saved in `BaseMemory.upgradeSpots` by the planner, or by the survey for older
       bases. Once the container is built, upgraders are one per spot, mostly WORK (1 + 2n WORK,
-      1 CARRY, 1 MOVE per 2 WORK), walk there once, withdraw from the container while upgrading,
+      2 CARRY, 1 MOVE per 2 WORK), walk there once, withdraw from the container while upgrading,
       and are replaced before they die. Before, 5 walking upgraders stood on W11S14's roads around
       the container and blocked every hauler (2026-11-30).
 - [ ] Controller link (RCL 5+): storage link → controller link, so nobody carries energy to the

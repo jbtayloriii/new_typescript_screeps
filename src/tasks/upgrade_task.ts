@@ -13,9 +13,11 @@ export const MAX_UPGRADERS = 6;
 export const UPGRADER_BODY: BodyPattern = { pattern: [WORK, CARRY, MOVE], maxRepeats: 10 };
 /**
  * Upgraders that stand at a spot for life: they walk there once, so 1 MOVE per 2 WORK (full speed
- * on roads), and 1 CARRY holds enough to keep upgrading between withdrawals. 1 + 2 × repeats WORK.
+ * on roads). 1 + 2 × repeats WORK, up to 31. After a withdrawal a creep holds its capacity minus
+ * one tick's upgrade, which must still cover the next tick: capacity ≥ 2 × WORK. 2 CARRY (100)
+ * cover up to 50 WORK; 1 would cover only 25.
  */
-export const STATIC_UPGRADER_BODY: BodyPattern = { base: [WORK, CARRY, MOVE], pattern: [WORK, WORK, MOVE], maxRepeats: 15 };
+export const STATIC_UPGRADER_BODY: BodyPattern = { base: [WORK, CARRY, CARRY, MOVE], pattern: [WORK, WORK, MOVE], maxRepeats: 15 };
 
 /** The first upgrader keeps the controller from downgrading, so it comes right after the economy. */
 export const FIRST_UPGRADER_PRIORITY = 85;
@@ -73,7 +75,7 @@ export function assignSpots(creeps: readonly MyCreepSnapshot[], spots: readonly 
 
 /**
  * A static upgrader: walks to its spot (upgrading on the way once in range), then upgrades every
- * tick, withdrawing from the controller container before it runs dry. It never leaves: when the
+ * tick, withdrawing from the controller container in the same tick when it's running low. It never leaves: when the
  * container is empty it waits for the filler or haulers to top it up.
  */
 function decideStatic(creep: MyCreepSnapshot, spot: Pos, container: StructureSnapshot, ctx: TaskContext): Intent[] {
@@ -88,9 +90,10 @@ function decideStatic(creep: MyCreepSnapshot, spot: Pos, container: StructureSna
     if (controller && creep.store.energy > 0 && getRange(creep.pos, controller.pos) <= 3) {
         intents.push({ kind: 'upgrade', creepName: creep.name, targetId: controller.id });
     }
-    // Each WORK part spends 1 energy per tick: top up before the next tick would run out.
+    // Each WORK part spends 1 energy per tick. Withdraw once what's left after this tick's upgrade
+    // wouldn't cover the next one, so the upgrade never runs short.
     const work = creep.activeParts[WORK] ?? 0;
-    if (creep.store.energy <= work && creep.store.freeCapacity > 0 && (container.store?.energy ?? 0) > 0
+    if (creep.store.energy < 2 * work && creep.store.freeCapacity > 0 && (container.store?.energy ?? 0) > 0
         && getRange(creep.pos, container.pos) <= 1) {
         intents.push({ kind: 'withdraw', creepName: creep.name, targetId: container.id as Id<StructureContainer>, resource: RESOURCE_ENERGY });
     }

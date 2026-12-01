@@ -3,6 +3,7 @@ import { assignSpots, STATIC_UPGRADER_BODY, UPGRADER_BODY, upgradeTask } from '.
 import { aRoom, energy, RoomSnapshotBuilder } from 'testing/builders/room_snapshot_builder';
 import { aBaseMemory, aTaskContext } from 'testing/builders/context';
 import { MyCreepSnapshot } from 'snapshot/types';
+import { buildBody } from 'spawning/body';
 
 const task = { name: 'u', roomName: 'W1N1', type: 'upgrade' as const };
 // Controller at 25,25 (aRoom's default); the container 2 below it.
@@ -28,6 +29,16 @@ function ctx(builder: RoomSnapshotBuilder, spots = SPOTS, incomePerTick = 10) {
         baseMemory: aBaseMemory({ controllerContainer: CONTAINER, upgradeSpots: spots }),
     });
 }
+
+describe('STATIC_UPGRADER_BODY', () => {
+    test('carries enough to upgrade at full rate every tick, even at its largest', () => {
+        const body = buildBody(STATIC_UPGRADER_BODY, 50 * 1000)!;
+        const work = body.filter(p => p === WORK).length;
+        expect(work).toBe(31);
+        expect(body.filter(p => p === CARRY).length * CARRY_CAPACITY).toBeGreaterThanOrEqual(2 * work);
+        expect(body.length).toBeLessThanOrEqual(MAX_CREEP_SIZE);
+    });
+});
 
 describe('upgradeTask.getSpawnRequests with upgrade spots', () => {
     test('static bodies, capped to the WORK still missing and to one upgrader per spot', () => {
@@ -64,11 +75,12 @@ describe('upgradeTask.decide with upgrade spots', () => {
         ]);
     });
 
-    test('at its spot: upgrades, and withdraws from the container before running dry', () => {
-        const at = (stored: number) => ctx(room().withMyCreep('a', 24, 26, upgrader({ store: energy(stored, 50) }, { spot: { x: 24, y: 26 } })));
-        const full = at(40);
-        expect(upgradeTask.decide(task, full)).toEqual([{ kind: 'upgrade', creepName: 'a', targetId: full.home.controller!.id }]);
-        const low = at(5);
+    test('at its spot: upgrades, and withdraws in the same tick once the next tick would run short', () => {
+        // 5 WORK: withdraw below 10 energy, so 5 are left for the next tick's upgrade.
+        const at = (stored: number) => ctx(room().withMyCreep('a', 24, 26, upgrader({ store: energy(stored, 100) }, { spot: { x: 24, y: 26 } })));
+        const enough = at(10);
+        expect(upgradeTask.decide(task, enough)).toEqual([{ kind: 'upgrade', creepName: 'a', targetId: enough.home.controller!.id }]);
+        const low = at(9);
         expect(upgradeTask.decide(task, low)).toEqual([
             { kind: 'upgrade', creepName: 'a', targetId: low.home.controller!.id },
             { kind: 'withdraw', creepName: 'a', targetId: 'cc', resource: RESOURCE_ENERGY },

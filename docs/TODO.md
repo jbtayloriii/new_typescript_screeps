@@ -51,6 +51,15 @@ two days after the base had spent its safe mode on three harassers.
       could skip slots touching a source's open tiles. That would change the slots of existing
       bases, though, so it needs a layout version bump.
 
+## Economy
+
+- [ ] **Size static upgraders' CARRY to their WORK.** `STATIC_UPGRADER_BODY`
+      ([tasks/upgrade_task.ts](../src/tasks/upgrade_task.ts)) always has 2 CARRY, enough for up to
+      50 WORK (capacity must be at least 2 × WORK to upgrade at full rate every tick). Small
+      upgraders only need 1, so most carry 50 energy of CARRY they don't use. Choosing
+      `ceil(2 × WORK / 50)` CARRY needs a body builder that scales CARRY with WORK, which
+      `BodyPattern` can't express today.
+
 ## Performance
 
 - [ ] **Cache the layout overlay** with `RoomVisual.export()`/`import()` if it's left on a lot.
