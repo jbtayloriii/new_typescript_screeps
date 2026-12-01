@@ -44,4 +44,21 @@ describe('the base report', () => {
         // The miner (550) is the top request, and the room only has 300 energy
         expect(report.spawnQueue[0]).toMatchObject({ taskName: 'm', taskType: 'mine', status: 'waiting', cost: 550 });
     });
+
+    test('lists the creeps being spawned, most nearly done first', () => {
+        const home = aRoom().withTick(500).withEnergy(300, 550).withSource(20, 20, { id: SOURCE, openSpots: 1 })
+            .withSpawn(10, 10, { spawning: true, spawningCreep: { name: 'u_1', needTime: 27, remainingTime: 20 } })
+            .withSpawn(12, 10, { spawning: true, spawningCreep: { name: 'm_1', needTime: 18, remainingTime: 5 } })
+            .withMyCreep('u_1', 10, 10, { spawning: true, ticksToLive: undefined, activeParts: { [WORK]: 2, [CARRY]: 1, [MOVE]: 2 }, memory: { taskName: 'u', baseRoomName: 'W1N1' } })
+            .withMyCreep('m_1', 12, 10, { spawning: true, ticksToLive: undefined, activeParts: { [WORK]: 5, [MOVE]: 1 }, memory: { taskName: 'm', baseRoomName: 'W1N1' } })
+            .build();
+        const { report } = decideBaseIntents({
+            world: worldOf([home]), home, baseMemory: aBaseMemory(), tasks, creeps: home.creepsPresent, intel: {}, directives: {},
+        }, { report: true });
+        expect(report!.spawning).toEqual([
+            { creepName: 'm_1', taskType: 'mine', body: [WORK, WORK, WORK, WORK, WORK, MOVE], needTime: 18, remainingTime: 5 },
+            { creepName: 'u_1', taskType: 'upgrade', body: [WORK, WORK, CARRY, MOVE, MOVE], needTime: 27, remainingTime: 20 },
+        ]);
+        expect(report!.spawns).toEqual({ total: 2, busy: 2 });
+    });
 });

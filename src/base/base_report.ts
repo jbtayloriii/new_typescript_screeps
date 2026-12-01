@@ -24,6 +24,8 @@ export interface BaseReport {
     readonly upgradeBudget: number;
     readonly tasks: readonly TaskReport[];
     readonly spawnQueue: readonly SpawnQueueReport[];
+    /** Creeps the spawns are spawning now, most nearly done first. */
+    readonly spawning: readonly SpawningReport[];
     readonly spawns: { readonly total: number; readonly busy: number };
 }
 
@@ -60,6 +62,14 @@ export interface SpawnQueueReport {
     readonly urgent: boolean;
     /** For 'waiting': the energy it had to work with. */
     readonly energyLeft?: number;
+}
+
+export interface SpawningReport {
+    readonly creepName: string;
+    readonly taskType?: TaskType;
+    readonly body: readonly BodyPartConstant[];
+    readonly needTime: number;
+    readonly remainingTime: number;
 }
 
 export interface BaseReportInput {
@@ -120,8 +130,26 @@ export function buildBaseReport(input: BaseReportInput): BaseReport {
             urgent: entry.request.urgent ?? false,
             energyLeft: entry.energyLeft,
         })),
+        spawning: spawns
+            .flatMap(s => s.spawningCreep ? [s.spawningCreep] : [])
+            .sort((a, b) => a.remainingTime - b.remainingTime)
+            .map(s => {
+                const creep = home.creepsPresent.find(c => c.name === s.name);
+                return {
+                    creepName: s.name,
+                    taskType: creep && taskTypes.get(creep.memory.taskName),
+                    body: creep ? bodyOf(creep) : [],
+                    needTime: s.needTime,
+                    remainingTime: s.remainingTime,
+                };
+            }),
         spawns: { total: spawns.length, busy: spawns.filter(s => s.spawning).length },
     };
+}
+
+/** A creep's body from its part counts, which keep the order parts first appear in. */
+function bodyOf(creep: MyCreepSnapshot): BodyPartConstant[] {
+    return Object.entries(creep.activeParts).flatMap(([part, n]) => Array<BodyPartConstant>(n ?? 0).fill(part as BodyPartConstant));
 }
 
 function taskDetail(

@@ -66,6 +66,15 @@ describe('buildRoomSnapshot', () => {
         ]);
     });
 
+    test('records the creep a busy spawn is spawning', () => {
+        const spawn = mockStructure(STRUCTURE_SPAWN, {
+            id: 'spawn' as Id<StructureSpawn>, pos: pos(10, 10), hits: 5000, hitsMax: 5000,
+            my: true, store: store(0, 300), spawning: { name: 'haul_1', needTime: 27, remainingTime: 12 } as Spawning,
+        });
+        const [snapshot] = buildRoomSnapshot(mockRoom({ [FIND_STRUCTURES]: [spawn] }), 1).structures;
+        expect(snapshot).toMatchObject({ spawning: true, spawningCreep: { name: 'haul_1', needTime: 27, remainingTime: 12 } });
+    });
+
     test('maps sources and construction sites', () => {
         const source = mockInstanceOf<Source>({ id: 'src' as Id<Source>, pos: pos(5, 5), energy: 1000, energyCapacity: 3000 });
         const site = mockInstanceOf<ConstructionSite>({

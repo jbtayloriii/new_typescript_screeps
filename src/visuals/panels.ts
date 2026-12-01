@@ -1,4 +1,4 @@
-import { BaseReport, CreepReport, SpawnQueueReport, TaskReport } from "base/base_report";
+import { BaseReport, CreepReport, SpawningReport, SpawnQueueReport, TaskReport } from "base/base_report";
 import { WorkerState } from "tasks/behaviors";
 import { COLORS, Panel, PanelName, Row, VisualName } from "./types";
 
@@ -91,8 +91,22 @@ const STATUS_TEXT: Record<SpawnQueueReport['status'], string> = {
 /** Requests listed; the rest are summarized as "+N more". */
 const MAX_QUEUE_ROWS = 6;
 
+/** A creep a spawn is working on, with a bar for how far along it is. */
+function spawningRow(entry: SpawningReport): Row {
+    const text = [
+        '*',
+        pad(entry.taskType ?? entry.creepName, 10),
+        pad(formatBody(entry.body), 17),
+        `${entry.remainingTime}/${entry.needTime}t `,
+    ].join(' ');
+    const fraction = entry.needTime > 0 ? (entry.needTime - entry.remainingTime) / entry.needTime : 1;
+    return { text, color: COLORS.good, bar: { fraction, color: COLORS.good } };
+}
+
+/** Creeps spawning now (`*`, with progress), then open requests in priority order. */
 export function spawnQueuePanel(report: BaseReport): Panel {
-    const rows: Row[] = report.spawnQueue.slice(0, MAX_QUEUE_ROWS).map(entry => {
+    const rows: Row[] = report.spawning.map(spawningRow);
+    rows.push(...report.spawnQueue.slice(0, MAX_QUEUE_ROWS).map(entry => {
         const marker = entry.status === 'spawning' ? '+' : entry.status === 'waiting' ? '>' : ' ';
         const status = entry.status === 'waiting'
             ? `waiting ${entry.energyLeft ?? report.energyAvailable}/${entry.cost}`
@@ -111,7 +125,7 @@ export function spawnQueuePanel(report: BaseReport): Panel {
                 : entry.status === 'unaffordable' ? COLORS.bad
                     : COLORS.dim;
         return { text, color };
-    });
+    }));
     if (report.spawnQueue.length > MAX_QUEUE_ROWS) {
         rows.push({ text: `  +${report.spawnQueue.length - MAX_QUEUE_ROWS} more`, color: COLORS.dim });
     }

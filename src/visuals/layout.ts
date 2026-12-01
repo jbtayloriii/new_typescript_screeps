@@ -5,13 +5,13 @@ export const HUD = {
     x: 0.5,
     y: 0.5,
     /** Characters per line; longer rows are cut off with "…". */
-    widthChars: 52,
-    fontSize: 0.5,
-    charWidth: 0.3,
-    lineHeight: 0.7,
-    padding: 0.3,
+    widthChars: 78,
+    fontSize: 1,
+    charWidth: 0.6,
+    lineHeight: 1.4,
+    padding: 0.6,
     /** Space between panels. */
-    gap: 0.3,
+    gap: 0.6,
     opacity: 0.75,
 } as const;
 

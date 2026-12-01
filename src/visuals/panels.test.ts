@@ -7,7 +7,7 @@ function report(overrides: Partial<BaseReport> = {}): BaseReport {
     return {
         roomName: 'W1N1', tick: 1234, rcl: 3, rclProgress: 0.625, energyAvailable: 400, energyCapacity: 800,
         economy: { mode: 'static', incomePerTick: 20, upkeepPerTick: 3.25 }, upgradeBudget: 6,
-        tasks: [], spawnQueue: [], spawns: { total: 1, busy: 1 },
+        tasks: [], spawnQueue: [], spawning: [], spawns: { total: 1, busy: 1 },
         ...overrides,
     };
 }
@@ -80,6 +80,23 @@ describe('spawnQueuePanel', () => {
         const waitingAfterSpawn = spawnQueuePanel(report({ spawnQueue: [{ ...entry('waiting', 90), cost: 550, energyLeft: 150 }] }));
         expect(waitingAfterSpawn.rows[0].text).toContain('waiting 150/550');
         expect(panel.rows[panel.rows.length - 1].text).toBe('  +2 more');
+    });
+});
+
+describe('spawnQueuePanel: creeps spawning now', () => {
+    test('lists them above the queue with a progress bar', () => {
+        const panel = spawnQueuePanel(report({
+            spawning: [{ creepName: 'h_1', taskType: 'haul', body: [CARRY, CARRY, MOVE], needTime: 9, remainingTime: 3 }],
+            spawnQueue: [{ taskName: 'x', taskType: 'mine', priority: 90, body: [WORK, MOVE], cost: 150, status: 'queued', urgent: false }],
+        }));
+        expect(panel.rows[0].text).toBe('* haul       2C 1M             3/9t ');
+        expect(panel.rows[0].bar?.fraction).toBeCloseTo(6 / 9);
+        expect(panel.rows[1].text).toContain('mine');
+    });
+
+    test('shows the creep name when its task is unknown', () => {
+        const panel = spawnQueuePanel(report({ spawning: [{ creepName: 'orphan', body: [], needTime: 3, remainingTime: 3 }] }));
+        expect(panel.rows).toEqual([{ text: '* orphan                       3/3t ', color: COLORS.good, bar: { fraction: 0, color: COLORS.good } }]);
     });
 });
 

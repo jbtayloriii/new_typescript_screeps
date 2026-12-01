@@ -107,6 +107,10 @@ function toStructureSnapshot(structure: AnyStructure): StructureSnapshot {
     }
     if (structure.structureType === STRUCTURE_SPAWN) {
         snapshot.spawning = structure.spawning !== null;
+        if (structure.spawning) {
+            const { name, needTime, remainingTime } = structure.spawning;
+            snapshot.spawningCreep = { name, needTime, remainingTime };
+        }
     }
     return snapshot;
 }

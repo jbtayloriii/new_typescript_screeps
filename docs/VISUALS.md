@@ -58,7 +58,8 @@ economy.**
    - upgrade: WORK parts out of the upgrade budget;
    - build: number of sites;
    - scout: its target, or "neighbors fresh".
-3. **Spawn queue**: open spawn requests in priority order: task, priority, body (e.g. `WCMx3`)
+3. **Spawn queue**: creeps spawning now first (`*`, task, body, ticks left out of the total,
+   and a progress bar), then open spawn requests in priority order: task, priority, body (e.g. `WCMx3`)
    and cost. It also marks the request the spawns are waiting on and why, e.g. "waiting for
    550/800 energy" or "skipped: can never afford".
 4. **Economy**: from the economy summary: estimated income, upkeep and upgrade budget. With stats

@@ -36,6 +36,15 @@ export interface StructureSnapshot {
     readonly store?: EnergyStore;
     /** Present for spawns. */
     readonly spawning?: boolean;
+    /** Present for spawns while they spawn a creep. */
+    readonly spawningCreep?: SpawningSnapshot;
+}
+
+export interface SpawningSnapshot {
+    readonly name: string;
+    /** Ticks the whole spawn takes. */
+    readonly needTime: number;
+    readonly remainingTime: number;
 }
 
 export interface ControllerSnapshot {
