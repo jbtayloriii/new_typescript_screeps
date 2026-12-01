@@ -42,6 +42,7 @@ export function findContainerTile(baseLayout: BaseMemory['baseLayout'], source: 
  * - A mine task per source (it adapts from harvesters to a static miner by itself).
  * - A haul task once any source needs hauling: it has a container, or a miner works it (kept
  *   afterwards, so existing haulers keep working).
+ * - A fill task while the base has a storage (it ends itself if the storage is lost).
  * - Upgrade while the controller is mine; build while there are sites; repair always.
  * - A routine scout from RCL 2.
  * - One task per active directive assigned to the base; tasks whose directive ended are dropped.
@@ -61,6 +62,9 @@ export function planTasks(input: PlanTasksInput): TaskChanges {
     const mines = tasks.filter((t): t is MineTaskMemory => t.type === 'mine');
     if (!has('haul') && mines.some(t => needsHauling(t, home))) {
         create.push({ type: 'haul' });
+    }
+    if (!has('fill') && home.structures.some(s => s.structureType === STRUCTURE_STORAGE && s.owner === 'me')) {
+        create.push({ type: 'fill' });
     }
     if (home.controller?.my && !has('upgrade')) {
         create.push({ type: 'upgrade' });

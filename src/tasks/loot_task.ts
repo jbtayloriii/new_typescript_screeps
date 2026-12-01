@@ -113,7 +113,7 @@ export const lootTask: TaskDefinition<LootTaskMemory> = {
     decide(task, ctx) {
         const danger = lootDanger(task, ctx);
         const gather = gatherLoot(task, ctx);
-        const deliver = deliverHome(ctx.home);
+        const deliver = deliverHome(ctx);
         const intents: Intent[] = [];
         for (const creep of ctx.creeps) {
             if (creep.spawning) {

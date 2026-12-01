@@ -4,8 +4,9 @@ import { findClosestByRange, getMyStructures, getRange, isInRange } from "snapsh
 import { MyCreepSnapshot, Pos, RoomSnapshot } from "snapshot/types";
 import { TerrainView } from "snapshot/world";
 import { buildBody } from "spawning/body";
-import { Behavior, deliverEnergy, runWorker, stepToIntents } from "./behaviors";
+import { Behavior, runWorker, stepToIntents } from "./behaviors";
 import { OWNED_SOURCE_ENERGY_PER_TICK, REMOTE_SOURCE_ENERGY_PER_TICK } from "./economy";
+import { haulerDelivery } from "./fill_task";
 import { collectEnergy } from "./haul_task";
 import { isRetiring } from "./mine_task";
 import { planRemoteRoads, remoteRoadStage, RemoteRoadStage } from "./remote_roads";
@@ -198,10 +199,12 @@ function gatherRemote(task: RemoteMineTaskMemory, ctx: TaskContext, haulers: rea
 }
 
 /** Carries energy home: walks to the base, then delivers like a normal hauler. */
-export function deliverHome(home: RoomSnapshot): Behavior {
+export function deliverHome(ctx: TaskContext): Behavior {
+    const home = ctx.home;
+    const deliver = haulerDelivery(ctx);
     return (creep) => {
         if (creep.pos.roomName === home.name) {
-            return deliverEnergy(creep, home);
+            return deliver(creep, home);
         }
         const storage = getMyStructures(home, STRUCTURE_STORAGE)[0];
         const spawn = getMyStructures(home, STRUCTURE_SPAWN)[0];
@@ -303,7 +306,7 @@ export const remoteMineTask: TaskDefinition<RemoteMineTaskMemory> = {
             if (threatened) {
                 // Retreat; loaded haulers still deliver what they carry.
                 if (creep.memory.role === 'hauler' && creep.store.energy > 0) {
-                    intents.push(...stepToIntents(creep.name, deliverHome(ctx.home)(creep, ctx.home)));
+                    intents.push(...stepToIntents(creep.name, deliverHome(ctx)(creep, ctx.home)));
                 } else if (!isInRange(creep.pos, { x: 25, y: 25, roomName: ctx.home.name }, ROOM_CENTER_RANGE)) {
                     // Not just "in the home room": a creep left on an exit tile bounces between rooms.
                     intents.push(moveToRoom(creep, ctx.home.name));
@@ -325,7 +328,7 @@ export const remoteMineTask: TaskDefinition<RemoteMineTaskMemory> = {
                     intents.push(target ? { kind: 'move', creepName: creep.name, target, range: 1 } : moveToRoom(creep, task.targetRoom));
                 }
             } else {
-                intents.push(...runWorker(creep, ctx.home, gatherRemote(task, ctx, haulers), deliverHome(ctx.home)));
+                intents.push(...runWorker(creep, ctx.home, gatherRemote(task, ctx, haulers), deliverHome(ctx)));
                 const work = roadWork(creep, ctx.world.getRoom(creep.pos.roomName), ctx.home.name);
                 if (work) {
                     intents.push(work);

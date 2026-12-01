@@ -71,6 +71,17 @@ describe('planTasks', () => {
         expect(planTasks(input(base().withMyCreep('miner', 21, 21, miner), tasks)).create).toEqual([{ type: 'haul' }]);
     });
 
+    test('adds a fill task once the base has a storage', () => {
+        const tasks: TaskMemory[] = [
+            { name: 'u', roomName: 'W1N1', type: 'upgrade' },
+            { name: 'r', roomName: 'W1N1', type: 'repair' },
+        ];
+        const withStorage = aRoom().withStructure(STRUCTURE_STORAGE, 15, 15);
+        expect(planTasks(input(withStorage, tasks)).create).toEqual([{ type: 'fill' }]);
+        expect(planTasks(input(aRoom().withStructure(STRUCTURE_STORAGE, 15, 15, { owner: 'other' }), tasks)).create).toEqual([]);
+        expect(planTasks(input(withStorage, [...tasks, { name: 'f', roomName: 'W1N1', type: 'fill' }])).create).toEqual([]);
+    });
+
     test('creates nothing that already exists', () => {
         const builder = aRoom().withRcl(1).withSource(10, 10).withConstructionSite(STRUCTURE_ROAD, 5, 5);
         const sourceId = builder.build().sources[0].id;

@@ -210,23 +210,32 @@ function hasRoom(structure: StructureSnapshot): boolean {
     return (structure.store?.freeCapacity ?? 0) > 0;
 }
 
+/** Where a filler delivers: every delivery tier except storage, which it fills from. */
+const FILL_TIERS = DELIVERY_TIERS.slice(0, -1);
+
 /**
- * Delivers energy to spawns and extensions, then towers, then the controller container, then
- * storage, keeping the remembered target while it still has room. If nothing needs energy,
- * creeps with WORK parts upgrade the controller; others wait.
+ * The structure to deliver to: the remembered target while it still has room and is in one of
+ * `tiers`, else the closest one with room in the first tier that has any.
  */
-export const deliverEnergy: Behavior = (creep, room) => {
+function deliveryTarget(creep: MyCreepSnapshot, room: RoomSnapshot, tiers: typeof DELIVERY_TIERS): StructureSnapshot | null {
     let target = room.structures.find(s =>
-        s.id === creep.memory.targetId && hasRoom(s) && DELIVERY_TIERS.some(tier => tier(s, room))) ?? null;
-    for (const tier of DELIVERY_TIERS) {
+        s.id === creep.memory.targetId && hasRoom(s) && tiers.some(tier => tier(s, room))) ?? null;
+    for (const tier of tiers) {
         if (target) {
             break;
         }
         target = findClosestByRange(creep.pos, room.structures.filter(s => tier(s, room) && hasRoom(s)));
     }
-    if (!target) {
-        return (creep.activeParts[WORK] ?? 0) > 0 ? upgradeController(creep, room) : {};
-    }
+    return target;
+}
+
+/** The structure a filler should top up next (spawns and extensions, towers, controller container), if any. */
+export function fillTarget(creep: MyCreepSnapshot, room: RoomSnapshot): StructureSnapshot | null {
+    return deliveryTarget(creep, room, FILL_TIERS);
+}
+
+/** Transfers energy to `target`, walking there first, and remembers it. */
+export function transferTo(creep: MyCreepSnapshot, target: StructureSnapshot): CreepStep {
     return {
         action: actOrApproach(creep.pos, target.pos, {
             kind: 'transfer',
@@ -236,6 +245,28 @@ export const deliverEnergy: Behavior = (creep, room) => {
         }),
         memory: rememberTarget(creep, target.id),
     };
+}
+
+/**
+ * Delivers energy to spawns and extensions, then towers, then the controller container, then
+ * storage, keeping the remembered target while it still has room. If nothing needs energy,
+ * creeps with WORK parts upgrade the controller; others wait.
+ */
+export const deliverEnergy: Behavior = (creep, room) => {
+    const target = deliveryTarget(creep, room, DELIVERY_TIERS);
+    if (!target) {
+        return (creep.activeParts[WORK] ?? 0) > 0 ? upgradeController(creep, room) : {};
+    }
+    return transferTo(creep, target);
+};
+
+/**
+ * Delivers to the room's storage only, for haulers while a filler works the base (see
+ * `tasks/fill_task.ts`). Without a storage with room, delivers like `deliverEnergy`.
+ */
+export const deliverToStorage: Behavior = (creep, room) => {
+    const storage = room.structures.find(s => s.structureType === STRUCTURE_STORAGE && s.owner === 'me' && hasRoom(s));
+    return storage ? transferTo(creep, storage) : deliverEnergy(creep, room);
 };
 
 /**

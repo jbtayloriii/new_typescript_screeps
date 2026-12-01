@@ -1,6 +1,7 @@
 import { buildTask } from "./build_task";
 import { claimTask } from "./claim_task";
 import { squadTask } from "military/squad_task";
+import { fillTask } from "./fill_task";
 import { haulTask } from "./haul_task";
 import { lootTask } from "./loot_task";
 import { mineTask } from "./mine_task";
@@ -16,6 +17,7 @@ type TaskDefinitions = { [K in TaskType]: TaskDefinition<Extract<TaskMemory, { t
 const TASK_DEFINITIONS: TaskDefinitions = {
     mine: mineTask,
     haul: haulTask,
+    fill: fillTask,
     upgrade: upgradeTask,
     build: buildTask,
     repair: repairTask,

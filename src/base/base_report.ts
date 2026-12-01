@@ -171,6 +171,10 @@ function taskDetail(
             const work = creeps.reduce((sum, c) => sum + (c.activeParts[WORK] ?? 0), 0);
             return `WORK ${work}/${upgradeBudget}`;
         }
+        case 'fill': {
+            const stored = home.structures.find(s => s.structureType === STRUCTURE_STORAGE && s.owner === 'me')?.store?.energy ?? 0;
+            return `storage ${stored >= 1000 ? `${(stored / 1000).toFixed(1)}k` : stored}`;
+        }
         case 'build':
             return `${home.constructionSites.length} site${home.constructionSites.length === 1 ? '' : 's'}`;
         case 'scout': {

@@ -14,7 +14,7 @@ import { DirectiveMap } from "directives/types";
  * `memory.taskName` matches.
  */
 
-export type TaskType = 'mine' | 'haul' | 'upgrade' | 'build' | 'repair' | 'scout' | 'remoteMine' | 'claim' | 'loot' | 'squad';
+export type TaskType = 'mine' | 'haul' | 'fill' | 'upgrade' | 'build' | 'repair' | 'scout' | 'remoteMine' | 'claim' | 'loot' | 'squad';
 
 interface TaskMemoryBase {
     /** Unique name, e.g. "W1N1_harvest_3". Creeps refer to their task by this name. */
@@ -37,6 +37,11 @@ export interface MineTaskMemory extends TaskMemoryBase {
 /** Carries energy from mine containers and dropped energy to where the base needs it. */
 export interface HaulTaskMemory extends TaskMemoryBase {
     readonly type: 'haul';
+}
+
+/** Once the base has a storage: carries energy from it to spawns, extensions, towers and the controller container. */
+export interface FillTaskMemory extends TaskMemoryBase {
+    readonly type: 'fill';
 }
 
 /**
@@ -94,6 +99,7 @@ export interface RepairTaskMemory extends TaskMemoryBase {
 export type TaskMemory =
     | MineTaskMemory
     | HaulTaskMemory
+    | FillTaskMemory
     | UpgradeTaskMemory
     | BuildTaskMemory
     | RepairTaskMemory

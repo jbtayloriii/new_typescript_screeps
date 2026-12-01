@@ -2,7 +2,8 @@ import { findClosestByRange, getRange } from "snapshot/queries";
 import { MyCreepSnapshot, Pos, RoomSnapshot } from "snapshot/types";
 import { buildBody } from "spawning/body";
 import { actOrApproach } from "intents/helpers";
-import { Behavior, deliverEnergy, runWorker, WorkerState } from "./behaviors";
+import { Behavior, runWorker, WorkerState } from "./behaviors";
+import { haulerDelivery } from "./fill_task";
 import { EnergyPile, findPiles, FindPilesOptions } from "./energy_piles";
 import { DEFAULT_SOURCE_DISTANCE, isRetiring, needsHauling } from "./mine_task";
 import { OWNED_SOURCE_ENERGY_PER_TICK } from "./economy";
@@ -136,8 +137,9 @@ export function collectEnergy(haulers: readonly MyCreepSnapshot[], opts: FindPil
 
 /**
  * Carries energy from source containers, dropped energy, tombstones and ruins to spawns and extensions, then
- * towers, then the controller container, then storage. Sized in CARRY parts to the base's mine
- * tasks (see `haulCarryNeeded`), so an undersized hauler gets help.
+ * towers, then the controller container, then storage. While a filler works the base, only to
+ * storage. Sized in CARRY parts to the base's mine
+ * tasks, so an undersized hauler gets help.
  */
 export const haulTask: TaskDefinition<HaulTaskMemory> = {
     getSpawnRequests(task, ctx) {
@@ -162,7 +164,8 @@ export const haulTask: TaskDefinition<HaulTaskMemory> = {
 
     decide(task, ctx) {
         const collect = collectEnergy(ctx.creeps);
-        return ctx.creeps.flatMap(creep => runWorker(creep, ctx.home, collect, deliverEnergy));
+        const deliver = haulerDelivery(ctx);
+        return ctx.creeps.flatMap(creep => runWorker(creep, ctx.home, collect, deliver));
     },
 
     isDone() {

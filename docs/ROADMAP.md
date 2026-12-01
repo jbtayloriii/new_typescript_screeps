@@ -155,6 +155,14 @@ base room.
 - [x] The haul task starts once any source has a container or a miner, and only counts those
       sources. Released harvesters fill haul requests. Adoption checks the request's minimal
       body, so a small harvester can't be adopted as a miner.
+- [x] `fill` task once the base has a storage: one filler (10 CARRY) takes energy from storage
+      to spawns/extensions → towers → controller container. While it works, home, remote and
+      loot haulers deliver only to storage; without it they deliver everywhere as before. Before
+      this, every hauler crowded the controller container behind the upgraders and W11S14's
+      source containers overflowed with storage half empty (2026-11-30).
+- [ ] Controller link (RCL 5+): storage link → controller link, so nobody carries energy to the
+      upgraders. Until then, upgraders standing around the controller container still slow the
+      filler.
 
 **3. Size everything else to income**
 - [x] `computeEconomy`: income from miners/harvesters/remote miners, upkeep of non-upgraders.
@@ -165,7 +173,8 @@ base room.
       income (at least 25%), so the rest fills storage. Before this, upgraders used up all the
       estimated income and both shard1 bases sat at 0 storage (2026-11-27).
 - [x] Controller container: the survey picks a tile 2 from the controller; construction places
-      it from RCL 2. Upgraders gather from it first, before storage; haulers fill it.
+      it from RCL 2. Upgraders gather from it first, before storage; haulers fill it
+      (the filler, once there's a storage).
 - [x] Builders: 1–3 from the remaining construction progress (1 per 5000).
 
 **4. Construction order and limits**
