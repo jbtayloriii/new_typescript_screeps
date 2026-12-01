@@ -160,9 +160,15 @@ base room.
       loot haulers deliver only to storage; without it they deliver everywhere as before. Before
       this, every hauler crowded the controller container behind the upgraders and W11S14's
       source containers overflowed with storage half empty (2026-11-30).
+- [x] Static upgraders: upgrade spots (the controller container and its free neighbors in range
+      3 of the controller, off every road and planned structure, leaving one road tile for the
+      filler) are saved in `BaseMemory.upgradeSpots` by the planner, or by the survey for older
+      bases. Once the container is built, upgraders are one per spot, mostly WORK (1 + 2n WORK,
+      1 CARRY, 1 MOVE per 2 WORK), walk there once, withdraw from the container while upgrading,
+      and are replaced before they die. Before, 5 walking upgraders stood on W11S14's roads around
+      the container and blocked every hauler (2026-11-30).
 - [ ] Controller link (RCL 5+): storage link → controller link, so nobody carries energy to the
-      upgraders. Until then, upgraders standing around the controller container still slow the
-      filler.
+      upgraders. Static upgraders next to it should draw from it before the container.
 
 **3. Size everything else to income**
 - [x] `computeEconomy`: income from miners/harvesters/remote miners, upkeep of non-upgraders.

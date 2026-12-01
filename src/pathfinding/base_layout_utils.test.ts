@@ -1,7 +1,7 @@
 import { describe, expect, test } from '@jest/globals';
 import { BaseLayoutMap, Coordinate } from 'global_types';
 import {
-    BuiltStructure, chooseControllerContainerTile, findStampSlots, getInitialBaseCenter, GRID_SLOTS, planBaseLayout, planCore,
+    BuiltStructure, chooseControllerContainerTile, chooseUpgradeSpots, findStampSlots, getInitialBaseCenter, GRID_SLOTS, planBaseLayout, planCore,
     PROTECTED_STRUCTURES, PROTECTIVE_RAMPART_RCL,
 } from './base_layout_utils';
 import { BaseLayoutMapObj } from './base_layout_map_obj';
@@ -163,6 +163,28 @@ describe('planBaseLayout', () => {
         }));
         expect(plan.controllerContainer).toEqual({ x: 27, y: 6 });
         expect(plan.layout[2]).toContain('27_6_c');
+    });
+
+    test('plans upgrade spots on the controller container and its free neighbors in range of the controller', () => {
+        const { layout, controllerContainer, upgradeSpots } = planBaseLayout(layoutInputFor('W23S31'));
+        const room = loadTestRoom('W23S31');
+        const planned = new Set(plannedList(layout).filter(p => p.structure !== STRUCTURE_RAMPART).map(p => `${p.x}_${p.y}`));
+        expect(upgradeSpots![0]).toEqual(controllerContainer);
+        expect(upgradeSpots!.length).toBeGreaterThan(1);
+        for (const spot of upgradeSpots!.slice(1)) {
+            expect(planned.has(`${spot.x}_${spot.y}`)).toBe(false);
+            expect(Math.max(Math.abs(spot.x - controllerContainer!.x), Math.abs(spot.y - controllerContainer!.y))).toBe(1);
+            expect(Math.max(Math.abs(spot.x - room.controller!.x), Math.abs(spot.y - room.controller!.y))).toBeLessThanOrEqual(3);
+        }
+    });
+
+    test('keeps saved upgrade spots that are still free', () => {
+        const first = planBaseLayout(layoutInputFor('W23S31'));
+        const saved = [...first.upgradeSpots!].reverse();
+        const again = planBaseLayout(layoutInputFor('W23S31', {
+            existing: { layout: first.layout, built: [], controllerContainer: first.controllerContainer, upgradeSpots: saved },
+        }));
+        expect(again.upgradeSpots).toEqual(saved);
     });
 
     test('places links next to the source and controller containers, longest haul first', () => {
@@ -379,3 +401,37 @@ describe('chooseControllerContainerTile', () => {
 function sortCenters(stamps: { center: Coordinate, level: number }[]) {
     return [...stamps].sort((a, b) => a.center.y - b.center.y || a.center.x - b.center.x);
 }
+
+describe('chooseUpgradeSpots', () => {
+    const noWalls = () => false;
+    // W11S14: controller 14,31, container 14,33, with a road, an extension and the controller link around it.
+    const base = {
+        controller: { x: 14, y: 31 }, container: { x: 14, y: 33 }, spawn: { x: 12, y: 39 }, isWall: noWalls,
+    };
+    const layout: BaseLayoutMap = { 2: ['14_33_c'], 4: ['13_33_r', '14_34_r'], 6: ['13_34_x'], 7: ['15_34_l'] };
+
+    test('the container, then free neighbors: next to the link first, then closest to the controller', () => {
+        expect(chooseUpgradeSpots({ ...base, layout })).toEqual([
+            { x: 14, y: 33 }, { x: 15, y: 33 }, { x: 13, y: 32 }, { x: 14, y: 32 }, { x: 15, y: 32 },
+        ]);
+    });
+
+    test('skips walls, blocked tiles and tiles out of range of the controller', () => {
+        const spots = chooseUpgradeSpots({
+            ...base, layout, controller: { x: 14, y: 30 }, isWall: (x, y) => x === 13 && y === 32, blocked: new Set(['15_32']),
+        });
+        // From 14,30 row 34 is out of range, and the link at 15,34 is too far to be the controller's.
+        expect(spots).toEqual([{ x: 14, y: 33 }, { x: 14, y: 32 }, { x: 15, y: 33 }]);
+    });
+
+    test('without a road next to the container, keeps the neighbor closest to the spawn free for the filler', () => {
+        const rowAboveBlocked = { ...base, layout: { 2: ['14_33_c'] }, blocked: new Set(['13_32', '14_32', '15_32']) };
+        const spots = chooseUpgradeSpots(rowAboveBlocked);
+        expect(spots).toHaveLength(5);
+        expect(spots).not.toContainEqual({ x: 13, y: 34 });
+        // A built road counts as access (and isn't a spot itself).
+        const withRoad = chooseUpgradeSpots({ ...rowAboveBlocked, builtRoads: new Set(['14_34']) });
+        expect(withRoad).toContainEqual({ x: 13, y: 34 });
+        expect(withRoad).not.toContainEqual({ x: 14, y: 34 });
+    });
+});

@@ -13,8 +13,11 @@ export const REMOTE_SOURCE_ENERGY_PER_TICK = SOURCE_ENERGY_NEUTRAL_CAPACITY / EN
 /** Fraction of its life a harvester spends harvesting rather than walking to deliver. */
 export const HARVESTER_DUTY_CYCLE = 0.5;
 
-/** Spawn energy per tick to keep one upgrader WORK part alive ([WORK, CARRY, MOVE] per WORK). */
-const UPGRADER_UPKEEP_PER_WORK = (BODYPART_COST[WORK] + BODYPART_COST[CARRY] + BODYPART_COST[MOVE]) / CREEP_LIFE_TIME;
+/**
+ * Spawn energy per tick to keep one upgrader WORK part alive. Static upgraders (see
+ * `STATIC_UPGRADER_BODY`) carry 1 MOVE per 2 WORK; their single CARRY is left out.
+ */
+const UPGRADER_UPKEEP_PER_WORK = (BODYPART_COST[WORK] + BODYPART_COST[MOVE] / 2) / CREEP_LIFE_TIME;
 
 /**
  * Storage energy to build up before upgraders get all the spare income. Below it, part of the

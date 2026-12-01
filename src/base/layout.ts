@@ -21,6 +21,7 @@ export function planLayoutForRoom(room: Room, spawn: Coordinate, baseMemory?: Re
             layout: baseMemory?.baseLayout ?? {},
             built: room.find(FIND_STRUCTURES).map(s => ({ x: s.pos.x, y: s.pos.y, structure: s.structureType })),
             controllerContainer: baseMemory?.controllerContainer,
+            upgradeSpots: baseMemory?.upgradeSpots,
         },
     });
 }
@@ -65,6 +66,7 @@ export function replanIfOutdated(room: Room, baseMemory: BaseMemory, tick: numbe
         baseMemory.baseLayout = plan.layout;
         baseMemory.layoutWarnings = plan.warnings;
         if (plan.controllerContainer) baseMemory.controllerContainer = plan.controllerContainer;
+        if (plan.upgradeSpots) baseMemory.upgradeSpots = plan.upgradeSpots;
         // Place construction sites from the new layout right away.
         baseMemory.lastBaseLayoutPlanTick = 0;
         console.log(`[${room.name}] replanned layout v${baseMemory.layoutVersion ?? 1} -> v${LAYOUT_VERSION}`

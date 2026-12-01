@@ -44,6 +44,7 @@ export class Base {
         layoutVersion: LAYOUT_VERSION,
         layoutWarnings: plan.warnings,
         controllerContainer: plan.controllerContainer,
+        upgradeSpots: plan.upgradeSpots,
       };
     }
 
@@ -92,7 +93,7 @@ export class Base {
     }
 
     if (visuals?.includes('layout')) {
-      const overlay = layoutOverlay(baseMemory.baseLayout, builtStructureKeys(room), baseMemory.layoutWarnings);
+      const overlay = layoutOverlay(baseMemory.baseLayout, builtStructureKeys(room), baseMemory.layoutWarnings, baseMemory.upgradeSpots);
       renderCommands(overlay, new RoomVisual(this.roomName));
     }
     if (panels.length > 0 && plan.report) {

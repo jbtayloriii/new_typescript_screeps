@@ -18,6 +18,11 @@ describe('layoutOverlay', () => {
         expect(glyphs.map(g => g.kind === 'glyph' && g.opacity)).toEqual([0.2, 0.85, 0.85]);
     });
 
+    test('marks upgrade spots', () => {
+        const glyphs = layoutOverlay(layout, new Set(), [], [{ x: 20, y: 20 }]).filter(c => c.kind === 'glyph');
+        expect(glyphs[0]).toMatchObject({ text: 'u', x: 20, y: 20 });
+    });
+
     test('lists warnings above the legend', () => {
         const texts = layoutOverlay(layout, new Set(), ['no lab spot']).filter(c => c.kind === 'text');
         expect(texts.map(t => t.kind === 'text' && t.text)).toContain('⚠ no lab spot');

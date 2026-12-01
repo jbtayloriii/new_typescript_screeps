@@ -71,6 +71,10 @@ declare global {
     // Tile for the container upgraders draw from, chosen by the layout planner (kept when replanning)
     controllerContainer?: Coordinate;
 
+    // Tiles upgraders stand on for life, off roads, next to the controller container. From the layout
+    // planner, or base/survey.ts for bases planned before them (see chooseUpgradeSpots)
+    upgradeSpots?: Coordinate[];
+
     // Path length from the initial spawn to each remote source, filled in by base/survey.ts
     remoteDistances?: { [sourceId: string]: number };
 
@@ -93,6 +97,9 @@ declare global {
 
     /** The object the creep is currently working on, if its task remembers one. */
     targetId?: Id<_HasId>;
+
+    /** The tile a static creep works from (an upgrader's upgrade spot), in its base room. */
+    spot?: Coordinate;
 
     /** The creep's job within a task with several kinds of creeps (e.g. remote mining). */
     role?: 'miner' | 'hauler' | 'claimer' | 'pioneer' | 'reserver' | 'scout' | 'melee' | 'ranged' | 'healer';

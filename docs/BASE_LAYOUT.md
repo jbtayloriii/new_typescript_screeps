@@ -159,6 +159,17 @@ haul, so the order follows the room rather than a fixed rule.
 - **Controller link**: a free tile next to the controller container and within range 3 of the
   controller, so upgraders standing by the container can draw from it.
 
+### Upgrade spots
+
+Not structures, but planned with the layout and saved in `BaseMemory.upgradeSpots`
+(`chooseUpgradeSpots`): the controller container's tile, then its neighbors within range 3 of the
+controller that no road or structure uses (ramparts aside), next to the controller link first,
+at most 6. One road tile next to the container stays free for the filler; without one, the free
+neighbor closest to the spawn is held back. Saved spots are reserved when replanning, so roads
+avoid them, and kept while they're still free. Bases planned before spots existed get them from
+the survey. Remote road routes avoid them too (the survey's route costs block them), and remote
+road sites are never placed on them, even along a route saved before the spots existed.
+
 ### Labs
 
 A 4×4 stamp with a diagonal road. All 10 labs touch the road, and the two input labs (`I`) are

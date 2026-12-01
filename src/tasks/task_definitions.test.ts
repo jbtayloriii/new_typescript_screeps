@@ -20,17 +20,17 @@ describe('upgradeTask', () => {
 
     test('requests upgraders until their WORK parts reach the budget from spare income', () => {
         const home = aRoom().withRcl(3).withEnergy(800, 800).build();
-        // 10 energy/tick of income and no upkeep: floor(10 / (1 + 0.133)) = 8 WORK.
+        // 10 energy/tick of income and no upkeep: floor(10 / (1 + 0.083)) = 9 WORK.
         const rich = upgradeTask.getSpawnRequests(task, aTaskContext(home, { economy: { incomePerTick: 10 } }));
         expect(rich.length).toBeLessThanOrEqual(MAX_UPGRADERS);
         expect(rich[0].priority).toBe(FIRST_UPGRADER_PRIORITY);
         expect(rich[1].priority).toBeLessThan(rich[0].priority);
-        // 800 capacity → 4 WORK per upgrader, so 2 upgraders cover 8 WORK
-        expect(rich).toHaveLength(2);
+        // 800 capacity → 4 WORK per upgrader, so 3 upgraders cover 9 WORK (4 + 4 + 1)
+        expect(rich).toHaveLength(3);
 
         const existing = aRoom().withRcl(3).withEnergy(800, 800)
             .withMyCreep('a', 1, 1, { ...member('u'), activeParts: { [WORK]: 4, [CARRY]: 4, [MOVE]: 4 } }).build();
-        expect(upgradeTask.getSpawnRequests(task, aTaskContext(existing, { economy: { incomePerTick: 10 } }))).toHaveLength(1);
+        expect(upgradeTask.getSpawnRequests(task, aTaskContext(existing, { economy: { incomePerTick: 10 } }))).toHaveLength(2);
     });
 
     test('always wants at least one upgrader, with a body capped to the budget', () => {

@@ -51,6 +51,13 @@ describe('planRemoteRoads', () => {
         expect(planRemoteRoads(route, 'none', world)).toEqual([]);
     });
 
+    test('skips the upgrade spots in the home room', () => {
+        const remote = aRoom('W1N2').build();
+        const intents = planRemoteRoads(route, 'all', worldOf([remote]), { room: 'W1N2', tiles: [{ x: 10, y: 10 }] });
+        expect(intents.map(i => i.pos.x)).not.toContain(10);
+        expect(planRemoteRoads(route, 'all', worldOf([remote]), { room: 'W5N5', tiles: [{ x: 10, y: 10 }] }).map(i => i.pos.x)).toContain(10);
+    });
+
     test('existing road sites count toward the per-room cap', () => {
         const remote = aRoom('W1N2').withConstructionSite(STRUCTURE_ROAD, 30, 30).withConstructionSite(STRUCTURE_ROAD, 31, 30).build();
         expect(planRemoteRoads(route, 'all', worldOf([remote]))).toHaveLength(MAX_REMOTE_ROAD_SITES_PER_ROOM - 2);

@@ -1,4 +1,4 @@
-import { BaseLayoutMap } from "global_types";
+import { BaseLayoutMap, Coordinate } from "global_types";
 import { basePlanCoordToSymbolObj, basePlanCoordToBuildingObj } from "utils/string_utils";
 import { COLORS, DrawCommand } from "./types";
 
@@ -13,10 +13,18 @@ const UNBUILT_OPACITY = 0.85;
  * The layout preview overlay: every planned structure as its layout symbol (x extension,
  * t tower, s spawn, …; roads as dots), colored by the RCL that unlocks it, and faded once built.
  * Ramparts are drawn as a box (□) around the structure they cover. `built` holds
- * "x_y_structureType" for every structure and construction site in the room. Warnings are listed at the bottom left, above an RCL color legend.
+ * "x_y_structureType" for every structure and construction site in the room. Upgrade spots are
+ * drawn as "u" (nothing is built there). Warnings are listed at the bottom left, above an RCL color legend.
  */
-export function layoutOverlay(layout: BaseLayoutMap, built: ReadonlySet<string>, warnings: readonly string[] = []): DrawCommand[] {
+export function layoutOverlay(
+    layout: BaseLayoutMap,
+    built: ReadonlySet<string>,
+    warnings: readonly string[] = [],
+    upgradeSpots: readonly Coordinate[] = []): DrawCommand[] {
     const commands: DrawCommand[] = [];
+    for (const spot of upgradeSpots) {
+        commands.push({ kind: 'glyph', text: 'u', x: spot.x, y: spot.y, color: COLORS.title, size: 0.5, opacity: UNBUILT_OPACITY });
+    }
     for (const [levelKey, coords] of Object.entries(layout)) {
         const level = Number(levelKey);
         for (const coordString of coords) {

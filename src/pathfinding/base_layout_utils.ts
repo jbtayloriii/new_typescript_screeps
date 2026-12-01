@@ -106,6 +106,8 @@ export interface ExistingBase {
     readonly built: readonly BuiltStructure[];
     /** The saved controller container tile, kept as it is. */
     readonly controllerContainer?: Coordinate;
+    /** The saved upgrade spots: kept free of roads, and kept if they're still free. */
+    readonly upgradeSpots?: readonly Coordinate[];
 }
 
 export interface LayoutInput {
@@ -125,6 +127,8 @@ export interface LayoutPlan {
     /** Shortfalls and failed checks, e.g. "only 13 grid slots fit". */
     readonly warnings: string[];
     readonly controllerContainer?: Coordinate;
+    /** Where upgraders stand (see `chooseUpgradeSpots`). */
+    readonly upgradeSpots?: Coordinate[];
 }
 
 /** The pure part of a plan, which the PathFinder steps add to. */
@@ -251,7 +255,27 @@ export function planBaseLayout(input: LayoutInput): LayoutPlan {
     const obstacles = [...input.sources, ...(input.controller ? [input.controller] : [])];
     warnings.push(...checkLayout({ layout, isWall, obstacles, core: plan.center }));
     warnings.push(...movedStructures(input.existing, layout));
-    return { layout, warnings, controllerContainer };
+
+    let upgradeSpots: Coordinate[] | undefined;
+    if (input.controller && controllerContainer) {
+        const blocked = new Set([...plan.builtTiles].filter(([, types]) =>
+            types.some(t => t !== STRUCTURE_ROAD && t !== STRUCTURE_RAMPART)).map(([tile]) => tile));
+        [...input.sources, ...(input.mineral ? [input.mineral] : [])].forEach(c => blocked.add(key(c)));
+        upgradeSpots = chooseUpgradeSpots({
+            layout, controller: input.controller, container: controllerContainer, spawn: input.spawn, isWall,
+            blocked, builtRoads: plan.builtRoads,
+        });
+        // Saved spots stay put while they're all still free (the planner may have found the same ones in another order).
+        const kept = input.existing?.upgradeSpots;
+        const choosable = new Set(upgradeSpots.map(key));
+        if (kept && kept.length > 0 && kept.every(s => choosable.has(key(s)))) {
+            upgradeSpots = [...kept];
+        }
+        if (upgradeSpots.length <= 1) {
+            warnings.push(`only ${upgradeSpots.length} upgrade spot by the controller container`);
+        }
+    }
+    return { layout, warnings, controllerContainer, upgradeSpots };
 }
 
 /**
@@ -302,6 +326,9 @@ export function planLayoutFromTerrain(input: LayoutInput): TerrainPlan {
     }
     if (input.existing?.controllerContainer) {
         reserved.add(key(input.existing.controllerContainer));
+    }
+    for (const spot of input.existing?.upgradeSpots ?? []) {
+        reserved.add(key(spot));
     }
     for (const source of input.sources) map.block(source);
     if (input.controller) map.block(input.controller);
@@ -670,4 +697,60 @@ export function chooseControllerContainerTile(
         }
     }
     return best;
+}
+
+/** At most this many upgraders stand at the controller. */
+export const MAX_UPGRADE_SPOTS = 6;
+
+export interface UpgradeSpotInput {
+    readonly layout: BaseLayoutMap;
+    readonly controller: Coordinate;
+    /** The controller container's tile. */
+    readonly container: Coordinate;
+    readonly spawn: Coordinate;
+    readonly isWall: (x: number, y: number) => boolean;
+    /** Tiles ("x_y") with something built or in the way that the layout doesn't plan: sources, minerals, built structures. */
+    readonly blocked?: ReadonlySet<string>;
+    /** Built roads the layout doesn't plan; they count as access to the container, like planned roads. */
+    readonly builtRoads?: ReadonlySet<string>;
+}
+
+/**
+ * Tiles where upgraders stand for life (see `tasks/upgrade_task.ts`): the controller container's
+ * tile and its free neighbors within range 3 of the controller, off every planned road and
+ * structure (ramparts aside), so they never block traffic. Nothing is built on them; they're
+ * reserved when the layout is replanned.
+ *
+ * One road tile next to the container is left for the filler to reach it. The layout plans a
+ * road ending there; if none is next to the container, the free neighbor closest to the spawn
+ * is held back instead. Ordered by preference: the container tile, then next to the planned
+ * controller link (so they can draw from it once built), then closest to the controller.
+ */
+export function chooseUpgradeSpots(input: UpgradeSpotInput): Coordinate[] {
+    const { controller, container } = input;
+    const taken = new Set<string>([...(input.blocked ?? []), ...(input.builtRoads ?? [])]);
+    const roads = new Set<string>(input.builtRoads ?? []);
+    const links: Coordinate[] = [];
+    for (const coords of Object.values(input.layout)) {
+        for (const coordString of coords) {
+            const { coord, structure } = basePlanCoordToBuildingObj(coordString);
+            if (structure === STRUCTURE_RAMPART) continue;
+            taken.add(key(coord));
+            if (structure === STRUCTURE_ROAD) roads.add(key(coord));
+            if (structure === STRUCTURE_LINK) links.push(coord);
+        }
+    }
+    const link = links.find(l => range(l, container) === 1 && range(l, controller) <= 3);
+
+    let free = neighbors(container).filter(n => n.x >= 1 && n.y >= 1 && n.x <= 48 && n.y <= 48
+        && !input.isWall(n.x, n.y) && !taken.has(key(n)));
+    if (!neighbors(container).some(n => roads.has(key(n)))) {
+        const access = closest(free, input.spawn);
+        free = free.filter(n => n !== access);
+    }
+    const spots = free.filter(n => range(n, controller) <= 3).sort((a, b) =>
+        Number(!!link && range(b, link) === 1) - Number(!!link && range(a, link) === 1)
+        || range(a, controller) - range(b, controller)
+        || a.y - b.y || a.x - b.x);
+    return [container, ...spots].slice(0, MAX_UPGRADE_SPOTS);
 }

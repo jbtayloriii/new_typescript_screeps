@@ -52,12 +52,23 @@ export function decodeTile(index: number): { x: number, y: number } {
     return { x: index % 50, y: Math.floor(index / 50) };
 }
 
+/** Tiles a remote road must not be built on. */
+export interface RoadKeepOut {
+    readonly room: RoomName;
+    readonly tiles: readonly { readonly x: number; readonly y: number }[];
+}
+
 /**
  * Road sites to place for a remote's route at the given stage: only in visible rooms, skipping
- * room edges, tiles with a road or road site, and (in the 'swamp' stage) non-swamp tiles. At
- * most MAX_REMOTE_ROAD_SITES_PER_ROOM road sites per room at a time, counting existing ones.
+ * room edges, tiles with a road or road site, `keepOut` tiles (a route saved before the base's
+ * upgrade spots may cross one), and (in the 'swamp' stage) non-swamp tiles. At most
+ * MAX_REMOTE_ROAD_SITES_PER_ROOM road sites per room at a time, counting existing ones.
  */
-export function planRemoteRoads(route: RemoteRoute, stage: RemoteRoadStage, world: WorldSnapshot): CreateConstructionSiteIntent[] {
+export function planRemoteRoads(
+    route: RemoteRoute,
+    stage: RemoteRoadStage,
+    world: WorldSnapshot,
+    keepOut?: RoadKeepOut): CreateConstructionSiteIntent[] {
     if (stage === 'none') {
         return [];
     }
@@ -74,6 +85,9 @@ export function planRemoteRoads(route: RemoteRoute, stage: RemoteRoadStage, worl
                 break;
             }
             const { x, y } = decodeTile(index);
+            if (keepOut?.room === segment.room && keepOut.tiles.some(t => t.x === x && t.y === y)) {
+                continue;
+            }
             if (!needsRoad(room, terrain, x, y, stage)) {
                 continue;
             }

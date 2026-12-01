@@ -1,6 +1,7 @@
 import { encodeRoute } from "tasks/remote_roads";
 import { REMOTE_DISTANCE_ESTIMATE } from "tasks/remote_mine_task";
 import { basePlanCoordToBuildingObj } from "utils/string_utils";
+import { chooseUpgradeSpots } from "pathfinding/base_layout_utils";
 
 /** A remote room the survey should measure: its name and source positions (from intel). */
 export interface RemoteToSurvey {
@@ -16,7 +17,8 @@ const REMOTE_PATH_MAX_ROOMS = 4;
  * so pure decisions can use them. Runs for any field still missing, so existing bases fill them
  * in on the next tick:
  * - path lengths from the spawn to each source and each remote source;
- * - a road route to each remote room (built later, in stages: see `tasks/remote_roads.ts`).
+ * - a road route to each remote room (built later, in stages: see `tasks/remote_roads.ts`);
+ * - upgrade spots, for bases whose layout was planned before the planner chose them.
  * Remote measurements for rooms that are no longer remotes are dropped.
  */
 export function surveyBase(room: Room, baseMemory: BaseMemory, remotes: readonly RemoteToSurvey[] = []): void {
@@ -29,6 +31,26 @@ export function surveyBase(room: Room, baseMemory: BaseMemory, remotes: readonly
             distances[source.id] = PathFinder.search(spawnPos, { pos: source.pos, range: 1 }, { maxRooms: 1 }).path.length;
         }
         baseMemory.sourceDistances = distances;
+    }
+
+    if (!baseMemory.upgradeSpots && baseMemory.controllerContainer && room.controller) {
+        const terrain = room.getTerrain();
+        const structures = room.find(FIND_STRUCTURES);
+        const tile = (p: RoomPosition) => `${p.x}_${p.y}`;
+        const blocked = new Set([
+            ...structures.filter(s => s.structureType !== STRUCTURE_ROAD && s.structureType !== STRUCTURE_RAMPART).map(s => tile(s.pos)),
+            ...room.find(FIND_SOURCES).map(s => tile(s.pos)),
+            ...room.find(FIND_MINERALS).map(m => tile(m.pos)),
+        ]);
+        baseMemory.upgradeSpots = chooseUpgradeSpots({
+            layout: baseMemory.baseLayout,
+            controller: { x: room.controller.pos.x, y: room.controller.pos.y },
+            container: baseMemory.controllerContainer,
+            spawn: { x, y },
+            isWall: (wx, wy) => terrain.get(wx, wy) === TERRAIN_MASK_WALL,
+            blocked,
+            builtRoads: new Set(structures.filter(s => s.structureType === STRUCTURE_ROAD).map(s => tile(s.pos))),
+        });
     }
 
     surveyRemotes(room, baseMemory, spawnPos, remotes);
@@ -76,7 +98,7 @@ function surveyRemotes(room: Room, baseMemory: BaseMemory, spawnPos: RoomPositio
 
 /**
  * Cost matrices for planning remote routes: existing roads and the base layout's planned roads
- * are cheap (so routes reuse them), and other buildings block.
+ * are cheap (so routes reuse them), and other buildings and the base's upgrade spots block.
  */
 function roadPreferringCosts(homeRoom: RoomName, baseMemory: BaseMemory): (roomName: RoomName) => CostMatrix | boolean {
     return (roomName) => {
@@ -88,6 +110,10 @@ function roadPreferringCosts(homeRoom: RoomName, baseMemory: BaseMemory): (roomN
                 const cost = structure === STRUCTURE_ROAD ? 1
                     : structure === STRUCTURE_CONTAINER || structure === STRUCTURE_RAMPART ? 2 : 0xff;
                 costs.set(coord.x, coord.y, Math.max(costs.get(coord.x, coord.y), cost));
+            }
+            // Upgraders stand on these for life, so routes go around them.
+            for (const spot of baseMemory.upgradeSpots ?? []) {
+                costs.set(spot.x, spot.y, 0xff);
             }
         }
         const visible = Game.rooms[roomName];
