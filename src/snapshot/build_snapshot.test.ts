@@ -1,6 +1,6 @@
 import { describe, expect, test } from '@jest/globals';
 import { mockInstanceOf, mockStructure } from 'screeps-jest';
-import { buildRoomSnapshot, countOpenSpots } from './build_snapshot';
+import { buildRoomSnapshot, countOpenSpots, openTilesAround } from './build_snapshot';
 
 const pos = (x: number, y: number) => ({ x, y, roomName: 'W1N1' });
 const store = (energy: number, capacity: number) => ({ [RESOURCE_ENERGY]: energy, getCapacity: () => capacity, getFreeCapacity: () => capacity - energy });
@@ -83,7 +83,10 @@ describe('buildRoomSnapshot', () => {
 
         const snapshot = buildRoomSnapshot(mockRoom({ [FIND_SOURCES]: [source], [FIND_MY_CONSTRUCTION_SITES]: [site] }), 1);
 
-        expect(snapshot.sources).toEqual([{ id: 'src', pos: pos(5, 5), energy: 1000, energyCapacity: 3000, openSpots: 5 }]);
+        expect(snapshot.sources).toMatchObject([{ id: 'src', pos: pos(5, 5), energy: 1000, energyCapacity: 3000, openSpots: 5 }]);
+        // Within range 2 of 5,5: 24 tiles, less the 5 walls at x = 4.
+        expect(snapshot.sources[0].openTiles).toHaveLength(19);
+        expect(snapshot.sources[0].openTiles).not.toContainEqual({ x: 4, y: 5 });
         expect(snapshot.constructionSites).toEqual([
             { id: 'site', structureType: STRUCTURE_EXTENSION, pos: pos(6, 6), progress: 5, progressTotal: 3000 },
         ]);
@@ -145,6 +148,12 @@ describe('buildRoomSnapshot', () => {
         const source = mockInstanceOf<Source>({ id: 'src' as Id<Source>, pos: pos(5, 5), energy: 1000, energyCapacity: 3000 });
         const snapshot = buildRoomSnapshot(mockRoom({ [FIND_SOURCES]: [source] }), 1);
         expect(JSON.parse(JSON.stringify(snapshot))).toEqual(snapshot);
+    });
+
+    test('openTilesAround skips walls, the center and tiles outside the room', () => {
+        expect(openTilesAround({ x: 10, y: 10 }, 2, () => false)).toHaveLength(24);
+        expect(openTilesAround({ x: 0, y: 0 }, 2, () => false)).toHaveLength(8);
+        expect(openTilesAround({ x: 10, y: 10 }, 2, (x, y) => !(x === 12 && y === 8))).toEqual([{ x: 12, y: 8 }]);
     });
 
     test('countOpenSpots skips walls, the center and tiles outside the room', () => {

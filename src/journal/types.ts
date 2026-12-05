@@ -28,7 +28,9 @@ export type JournalEventKind =
     /** We activated safe mode in one of our rooms. */
     | 'safeModeActivated'
     /** One of our structures was destroyed while defending a base's own room. */
-    | 'structureLost';
+    | 'structureLost'
+    /** A base's controller is no longer ours (downgraded or attacked), so the base was removed. */
+    | 'baseLost';
 
 export interface JournalEvent {
     readonly tick: number;

@@ -73,6 +73,11 @@ export interface SourceSnapshot {
     readonly energyCapacity: number;
     /** Walkable tiles next to the source: how many creeps can harvest it at once. */
     readonly openSpots: number;
+    /**
+     * Non-wall tiles within range 2 of the source: those at range 1 are where creeps harvest it,
+     * those at range 2 are where a creep can step aside to (see `stepOffHarvestTile`).
+     */
+    readonly openTiles: readonly { readonly x: number, readonly y: number }[];
 }
 
 export interface RuinSnapshot {

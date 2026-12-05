@@ -1,9 +1,10 @@
 import { describe, expect, test } from '@jest/globals';
 import {
     buildNearest, CRITICAL_REPAIR_HITS, deliverEnergy, gatherEnergy, MIN_PICKUP, MIN_STORE_WITHDRAW_ENERGY,
-    repairNearest, runWorker, upgradeController, WorkerState,
+    repairNearest, runWorker, stepOffHarvestTile, upgradeController, WorkerState,
 } from './behaviors';
 import { aRoom, energy } from 'testing/builders/room_snapshot_builder';
+import { openTilesAround } from 'snapshot/build_snapshot';
 
 const mem = (extra: Partial<CreepMemory> = {}): CreepMemory => ({ taskName: 't', baseRoomName: 'W1N1', ...extra });
 
@@ -44,6 +45,63 @@ describe('runWorker', () => {
 
     test('does nothing while spawning', () => {
         expect(run(undefined, energy(0), true)).toEqual([]);
+    });
+});
+
+describe('stepping off harvest tiles', () => {
+    // W11S12's source at 31,22: walls all around it except 32,21, its one harvest tile.
+    const walls = [
+        { x: 30, y: 21 }, { x: 31, y: 21 }, { x: 30, y: 22 }, { x: 32, y: 22 },
+        { x: 30, y: 23 }, { x: 31, y: 23 }, { x: 32, y: 23 }, { x: 31, y: 20 },
+    ];
+    const room = (siteX = 32, siteY = 18, others: [number, number][] = []) => {
+        const isWall = (x: number, y: number) => walls.some(w => w.x === x && w.y === y);
+        const builder = aRoom().withSource(31, 22, { openSpots: 1, openTiles: openTilesAround({ x: 31, y: 22 }, 2, isWall) })
+            .withConstructionSite(STRUCTURE_EXTENSION, siteX, siteY)
+            .withMyCreep('c', 32, 21, { memory: mem({ state: WorkerState.WORKING }), store: energy(50) });
+        others.forEach(([x, y], i) => builder.withMyCreep(`other${i}`, x, y));
+        return builder.build();
+    };
+    const build = (r: ReturnType<typeof room>) =>
+        ({ kind: 'build' as const, creepName: 'c', targetId: r.constructionSites[0].id });
+
+    test('a creep building from the harvest tile also moves off it, keeping the site in range', () => {
+        const r = room();
+        expect(runWorker(r.creepsPresent[0], r, () => ({}), () => ({ action: build(r) }))).toEqual([
+            build(r),
+            { kind: 'move', creepName: 'c', target: { x: 32, y: 20, roomName: 'W1N1' }, range: 0 },
+        ]);
+    });
+
+    test('only picks tiles that keep the target in range, closest first', () => {
+        const r = room(35, 22);
+        expect(stepOffHarvestTile(r.creepsPresent[0], r, build(r))?.target).toEqual({ x: 33, y: 20, roomName: 'W1N1' });
+    });
+
+    test('an idle working creep moves off too', () => {
+        const r = room();
+        expect(stepOffHarvestTile(r.creepsPresent[0], r, undefined)?.target).toEqual({ x: 32, y: 20, roomName: 'W1N1' });
+    });
+
+    test('stays when every free tile is taken', () => {
+        const r = room(32, 18, [[32, 20], [33, 20], [33, 21], [33, 22]]);
+        expect(stepOffHarvestTile(r.creepsPresent[0], r, build(r))).toBeNull();
+    });
+
+    test('stays while harvesting or already moving, and off harvest tiles', () => {
+        const r = room();
+        const source = r.sources[0].id;
+        expect(stepOffHarvestTile(r.creepsPresent[0], r, { kind: 'harvest', creepName: 'c', targetId: source })).toBeNull();
+        expect(stepOffHarvestTile(r.creepsPresent[0], r, { kind: 'move', creepName: 'c', target: r.sources[0].pos, range: 1 })).toBeNull();
+        const away = { ...r.creepsPresent[0], pos: { x: 33, y: 20, roomName: 'W1N1' } };
+        expect(stepOffHarvestTile(away, r, build(r))).toBeNull();
+    });
+
+    test('gathering creeps stay on the tile', () => {
+        const r = room();
+        const creep = { ...r.creepsPresent[0], memory: mem({ state: WorkerState.GATHERING }), store: energy(0) };
+        const harvest = { kind: 'harvest' as const, creepName: 'c', targetId: r.sources[0].id };
+        expect(runWorker(creep, r, () => ({ action: harvest }), () => ({}))).toEqual([harvest]);
     });
 });
 
@@ -142,6 +200,20 @@ describe('gatherEnergy', () => {
         const room = builder.withMyCreep('headingToSecond', 20, 20, { memory: mem({ targetId: second }) }).build();
 
         expect(gatherEnergy({ fromStores: false })(room.creepsPresent[0], room)).toEqual({});
+    });
+
+    test('harvests the source it stands next to, even while other creeps are queued for it', () => {
+        // W11S12: the only source has one open tile. A builder on it saw the harvester heading
+        // there as using the tile, so it never harvested, and the harvester couldn't get in.
+        const builder = aRoom().withSource(31, 22, { openSpots: 1 })
+            .withMyCreep('c', 32, 21, { memory: mem() });
+        const source = builder.build().sources[0].id;
+        const room = builder.withMyCreep('harvester', 33, 20, { memory: mem({ targetId: source }) }).build();
+
+        expect(gatherEnergy({ fromStores: false })(room.creepsPresent[0], room)).toEqual({
+            action: { kind: 'harvest', creepName: 'c', targetId: source },
+            memory: { targetId: source },
+        });
     });
 
     test('keeps a remembered source without rewriting memory', () => {

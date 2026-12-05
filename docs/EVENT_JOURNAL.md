@@ -23,6 +23,7 @@ the tick once it's loaded (`flushJournal` in `main.ts`). The segment keeps the n
 | `hostileSafeMode` | `Headquarters` | Intel shows a new safe mode in a room a military directive targets |
 | `safeModeActivated` | `executeIntents` | We activated safe mode |
 | `structureLost` | `Headquarters` | One of our structures is destroyed while a base defends its own room (from the room's event log) |
+| `baseLost` | `Headquarters.setUpBases` | A base's controller is no longer ours (downgraded or attacked), so the base is removed |
 
 Each event is `{ tick, kind, room, directive?, base?, task?, note? }`. `task` is the squad's task
 name; its creeps are named `<task>_<spawn tick>_<n>`. Pure code returns events as `recordEvent`

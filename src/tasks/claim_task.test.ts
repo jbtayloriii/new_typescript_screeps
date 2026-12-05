@@ -43,6 +43,22 @@ describe('claimTask.getSpawnRequests', () => {
         const done = aRoom('W2N1').withRcl(1).withSpawn(20, 20).build();
         expect(claimTask.getSpawnRequests(task, ctx({ target: done }))).toEqual([]);
     });
+
+    test('reclaiming a lost base: a claimer despite the old spawn, then nothing new once the controller is mine', () => {
+        // W11S12 downgraded with its spawn still standing (mine, but inactive).
+        const lost = aRoom('W2N1').withRcl(0, { my: false, owner: undefined }).withSpawn(20, 20).build();
+        const claiming = { ...directive, phase: 'claiming' as const };
+        expect(claimTask.getSpawnRequests(task, ctx({ target: lost, directive: claiming })).map(r => r.memory?.role)).toEqual(['claimer']);
+
+        const claimer = aRoom('W2N1').withRcl(0, { my: false, owner: undefined }).withSpawn(20, 20)
+            .withMyCreep('claimer', 24, 24, member('claimer')).build();
+        expect(claimTask.decide(task, ctx({ target: claimer, creeps: claimer.creepsPresent, directive: claiming }))).toEqual([
+            { kind: 'claimController', creepName: 'claimer', targetId: claimer.controller!.id },
+        ]);
+
+        const reclaimed = aRoom('W2N1').withRcl(1).withSpawn(20, 20).build();
+        expect(claimTask.getSpawnRequests(task, ctx({ target: reclaimed, directive: { ...directive, phase: 'building' } }))).toEqual([]);
+    });
 });
 
 describe('claimTask.decide', () => {

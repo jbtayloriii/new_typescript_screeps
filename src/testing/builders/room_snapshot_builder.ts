@@ -12,6 +12,7 @@ import {
     StructureSnapshot,
     TombstoneSnapshot,
 } from "snapshot/types";
+import { openTilesAround } from "snapshot/build_snapshot";
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
@@ -101,6 +102,7 @@ export class RoomSnapshotBuilder {
             energy: 3000,
             energyCapacity: 3000,
             openSpots: 8,
+            openTiles: openTilesAround({ x, y }, 2, () => false),
             ...overrides,
         });
         return this;

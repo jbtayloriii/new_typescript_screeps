@@ -54,8 +54,13 @@ function controllerPos(task: ClaimTaskMemory, ctx: TaskContext): Pos | null {
     return c ? { x: c.x, y: c.y, roomName: task.targetRoom } : null;
 }
 
+/**
+ * True once the room has a working spawn of mine. A spawn left over from a base that downgraded
+ * is still mine but inactive, so it only counts while the controller is mine: otherwise
+ * reclaiming the room (W11S12, 2026-12-04) never sent a claimer.
+ */
 function hasSpawn(room: RoomSnapshot): boolean {
-    return getMyStructures(room, STRUCTURE_SPAWN).length > 0;
+    return (room.controller?.my ?? false) && getMyStructures(room, STRUCTURE_SPAWN).length > 0;
 }
 
 /** The claim's phase: from its directive, else from the room (claims made before phases existed). */

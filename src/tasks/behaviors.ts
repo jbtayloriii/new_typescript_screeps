@@ -1,7 +1,7 @@
-import { actOrApproach } from "intents/helpers";
-import { CreepIntent, Intent } from "intents/types";
+import { ACTION_RANGE, actOrApproach } from "intents/helpers";
+import { CreepIntent, Intent, MoveIntent } from "intents/types";
 import { findClosestByRange, getRange } from "snapshot/queries";
-import { MyCreepSnapshot, RoomSnapshot, SourceSnapshot, StructureSnapshot } from "snapshot/types";
+import { MyCreepSnapshot, Pos, RoomSnapshot, SourceSnapshot, StructureSnapshot } from "snapshot/types";
 import { needsRepair } from "defense/repair_targets";
 import { priorityOf } from "base/construction";
 import { isControllerContainer, MIN_PICKUP } from "./energy_piles";
@@ -65,7 +65,89 @@ export function runWorker(creep: MyCreepSnapshot, room: RoomSnapshot, gather: Be
     }
 
     const step = next === WorkerState.GATHERING ? gather(view, room) : work(view, room);
-    return stepToIntents(creep.name, step, stateChange);
+    const intents = stepToIntents(creep.name, step, stateChange);
+    if (next === WorkerState.WORKING) {
+        const off = stepOffHarvestTile(creep, room, step.action);
+        if (off) {
+            intents.push(off);
+        }
+    }
+    return intents;
+}
+
+/** Structures creeps can stand on (ramparts only if they're mine). */
+const WALKABLE_STRUCTURES: ReadonlySet<StructureConstant> = new Set([STRUCTURE_ROAD, STRUCTURE_CONTAINER, STRUCTURE_RAMPART]);
+
+/** True if the tile is next to a source: a tile creeps harvest from. */
+export function isHarvestTile(pos: Pos, room: RoomSnapshot): boolean {
+    return room.sources.some(s => getRange(pos, s.pos) <= 1);
+}
+
+/** Where an action's target is, and how close the creep must stay to it. */
+function actionTarget(action: CreepIntent, room: RoomSnapshot): { pos: Pos, range: number } | null {
+    if (!('targetId' in action)) {
+        return null;
+    }
+    const id: string = action.targetId;
+    const target = room.constructionSites.find(s => s.id === id)
+        ?? room.structures.find(s => s.id === id)
+        ?? (room.controller?.id === id ? room.controller : undefined)
+        ?? room.creepsPresent.find(c => c.id === id);
+    return target ? { pos: target.pos, range: ACTION_RANGE[action.kind] } : null;
+}
+
+/**
+ * A move off a source's harvest tile for a creep spending its energy there, to a free tile next
+ * to it that keeps the action's target in range. Work at range 3 is often done from where the
+ * creep last harvested, and while it stands there no one else can harvest: at a source with one
+ * open tile, that stops the base's income. Null if the creep isn't on a harvest tile, is already
+ * moving or harvesting, or no tile fits.
+ */
+export function stepOffHarvestTile(creep: MyCreepSnapshot, room: RoomSnapshot, action: CreepIntent | undefined): MoveIntent | null {
+    if (creep.pos.roomName !== room.name || !isHarvestTile(creep.pos, room)) {
+        return null;
+    }
+    if (action && (action.kind === 'move' || action.kind === 'harvest')) {
+        return null;
+    }
+    const target = action ? actionTarget(action, room) : null;
+    if (action && !target) {
+        return null;
+    }
+    // Every tile next to a harvest tile is within range 2 of its source, so the sources' open
+    // tiles say which of them aren't walls.
+    const open = new Set(room.sources.flatMap(s => s.openTiles.map(t => `${t.x},${t.y}`)));
+    const occupied = new Set([...room.creepsPresent, ...room.hostileCreeps].map(c => `${c.pos.x},${c.pos.y}`));
+    const blocked = new Set([
+        ...room.structures
+            .filter(s => !WALKABLE_STRUCTURES.has(s.structureType) || (s.structureType === STRUCTURE_RAMPART && s.owner !== 'me'))
+            .map(s => s.pos),
+        ...room.constructionSites.filter(s => !WALKABLE_STRUCTURES.has(s.structureType)).map(s => s.pos),
+        ...(room.controller ? [room.controller.pos] : []),
+    ].map(p => `${p.x},${p.y}`));
+
+    let best: Pos | null = null;
+    let bestRange = Infinity;
+    for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+            const pos = { x: creep.pos.x + dx, y: creep.pos.y + dy, roomName: room.name };
+            const key = `${pos.x},${pos.y}`;
+            // Not on the room's edge, where a creep would leave the room.
+            if ((dx === 0 && dy === 0) || pos.x < 1 || pos.y < 1 || pos.x > 48 || pos.y > 48
+                || !open.has(key) || occupied.has(key) || blocked.has(key) || isHarvestTile(pos, room)) {
+                continue;
+            }
+            const range = target ? getRange(pos, target.pos) : 0;
+            if (target && range > target.range) {
+                continue;
+            }
+            if (range < bestRange) {
+                best = pos;
+                bestRange = range;
+            }
+        }
+    }
+    return best && { kind: 'move', creepName: creep.name, target: best, range: 0 };
 }
 
 /** Converts a step into intents, merging any extra memory changes into a single patch. */
@@ -167,6 +249,13 @@ function chooseSource(creep: MyCreepSnapshot, room: RoomSnapshot, sourceId?: Id<
     const remembered = room.sources.find(s => s.id === creep.memory.targetId);
     if (remembered && remembered.energy > 0) {
         return remembered;
+    }
+    // A creep already next to a source harvests it. Counting the creeps queued for it (see
+    // `freeSpots`) would leave it standing on the tile they need: W11S12's only source has one
+    // open tile, and a builder that parked there idled until the room downgraded (2026-12-04).
+    const adjacent = room.sources.find(s => s.energy > 0 && getRange(creep.pos, s.pos) <= 1);
+    if (adjacent) {
+        return adjacent;
     }
 
     let best: SourceSnapshot | null = null;

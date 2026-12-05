@@ -77,7 +77,21 @@ function toSourceSnapshot(source: Source, terrain: RoomTerrain): SourceSnapshot 
         energy: source.energy,
         energyCapacity: source.energyCapacity,
         openSpots: countOpenSpots(source.pos, (x, y) => terrain.get(x, y) === TERRAIN_MASK_WALL),
+        openTiles: openTilesAround(source.pos, 2, (x, y) => terrain.get(x, y) === TERRAIN_MASK_WALL),
     };
+}
+
+/** Non-wall tiles within `range` of a position (not the position itself), inside the room. */
+export function openTilesAround(pos: { x: number, y: number }, range: number, isWall: (x: number, y: number) => boolean): { x: number, y: number }[] {
+    const tiles: { x: number, y: number }[] = [];
+    for (let y = pos.y - range; y <= pos.y + range; y++) {
+        for (let x = pos.x - range; x <= pos.x + range; x++) {
+            if ((x !== pos.x || y !== pos.y) && x >= 0 && y >= 0 && x <= 49 && y <= 49 && !isWall(x, y)) {
+                tiles.push({ x, y });
+            }
+        }
+    }
+    return tiles;
 }
 
 /** Non-wall tiles around a position, inside the room. */

@@ -20,7 +20,10 @@ export class Headquarters {
   private constructor() { }
 
   public setUpBases(): void {
-    // TODO: remove bases that are destroyed
+    const owned = Object.values(Game.rooms).filter(r => r.controller?.my).map(r => r.name);
+    for (const roomName of lostBases([...this.bases.keys(), ...Object.keys(Memory.bases_v3)], owned)) {
+      this.removeBase(roomName);
+    }
 
     const owningRooms = Object.entries(Game.rooms).filter(
       ([roomName, room]) => room.controller && room.controller.my
@@ -41,6 +44,20 @@ export class Headquarters {
         }
       }
     }
+  }
+
+  /**
+   * Forgets a base whose controller is no longer ours. Its creeps join another base (see
+   * `groupCreepsByBase`), and a claim still incubating it ends ("new base lost"), so the parent
+   * stops sending helpers. W11S12 downgraded and stayed a base for 40,000 ticks while its parent
+   * kept sending pioneers (2026-12-04).
+   */
+  private removeBase(roomName: RoomName): void {
+    this.bases.delete(roomName);
+    delete Memory.bases_v3[roomName];
+    delete Memory.tasks[roomName];
+    Logger.warning(`[${roomName}] base lost: the controller is no longer ours`);
+    recordEvent(Memory, { tick: Game.time, kind: 'baseLost', room: roomName });
   }
 
   public run(world: WorldSnapshot): void {
@@ -133,6 +150,18 @@ export class Headquarters {
     Logger.info("Initializing hq");
     return new Headquarters();
   }
+}
+
+/**
+ * Bases (deduplicated) whose room is no longer owned. Owning a controller gives vision, so a base
+ * missing from `ownedRooms` is lost. If no room is owned at all, nothing is reported: that's more
+ * likely a bad tick than losing everything, and forgetting every base would replan every layout.
+ */
+export function lostBases(baseRooms: readonly RoomName[], ownedRooms: readonly RoomName[]): RoomName[] {
+  if (ownedRooms.length === 0) {
+    return [];
+  }
+  return [...new Set(baseRooms)].filter(room => !ownedRooms.includes(room));
 }
 
 export interface CreepsByBase {

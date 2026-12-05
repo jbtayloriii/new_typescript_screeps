@@ -1,5 +1,5 @@
 import { describe, expect, test } from '@jest/globals';
-import { groupCreepsByBase, tickEachBase } from './headquarters';
+import { groupCreepsByBase, lostBases, tickEachBase } from './headquarters';
 import { aRoom } from 'testing/builders/room_snapshot_builder';
 
 describe('groupCreepsByBase', () => {
@@ -41,5 +41,15 @@ describe('tickEachBase', () => {
         expect(ticked).toEqual(['a', 'c']);
         expect(failed).toEqual(['W2N2']);
         expect(logs[0]).toMatch(/^\[W2N2\] base tick failed: Error: boom/);
+    });
+});
+
+describe('lostBases', () => {
+    test('reports bases whose room is no longer owned, once each', () => {
+        expect(lostBases(['W1N1', 'W2N2', 'W2N2'], ['W1N1'])).toEqual(['W2N2']);
+    });
+
+    test('reports nothing when no room is owned at all', () => {
+        expect(lostBases(['W1N1'], [])).toEqual([]);
     });
 });

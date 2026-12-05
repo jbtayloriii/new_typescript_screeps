@@ -64,7 +64,9 @@ The empire is split into these pieces:
   "Gather energy" means: ruins, then storage, then the controller container, then other
   containers, then harvesting the source with the most free tiles. A source's tiles are taken by
   creeps next to it or heading to it; if every source is full, the creep waits rather than
-  crowding in. "Deliver" means: spawns and extensions,
+  crowding in. A creep already next to a source always harvests it. A worker spending its energy
+  while standing next to a source steps to a free tile that keeps its target in range, so it
+  doesn't block the harvest tile. "Deliver" means: spawns and extensions,
   then towers, then the controller container, then storage.
 
   **Mining** ([tasks/mine_task.ts](tasks/mine_task.ts)): each source has one `mine` task for its
