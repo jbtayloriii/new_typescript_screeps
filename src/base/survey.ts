@@ -1,7 +1,7 @@
 import { encodeRoute } from "tasks/remote_roads";
 import { REMOTE_DISTANCE_ESTIMATE } from "tasks/remote_mine_task";
 import { basePlanCoordToBuildingObj } from "utils/string_utils";
-import { chooseUpgradeSpots } from "pathfinding/base_layout_utils";
+import { chooseOverflowUpgradeSpots, chooseUpgradeSpots, UpgradeSpotInput } from "pathfinding/base_layout_utils";
 
 /** A remote room the survey should measure: its name and source positions (from intel). */
 export interface RemoteToSurvey {
@@ -18,7 +18,8 @@ const REMOTE_PATH_MAX_ROOMS = 4;
  * in on the next tick:
  * - path lengths from the spawn to each source and each remote source;
  * - a road route to each remote room (built later, in stages: see `tasks/remote_roads.ts`);
- * - upgrade spots, for bases whose layout was planned before the planner chose them.
+ * - upgrade spots, for bases whose layout was planned before the planner chose them, and
+ *   overflow upgrade spots (recomputed after a replan, which clears them).
  * Remote measurements for rooms that are no longer remotes are dropped.
  */
 export function surveyBase(room: Room, baseMemory: BaseMemory, remotes: readonly RemoteToSurvey[] = []): void {
@@ -33,7 +34,7 @@ export function surveyBase(room: Room, baseMemory: BaseMemory, remotes: readonly
         baseMemory.sourceDistances = distances;
     }
 
-    if (!baseMemory.upgradeSpots && baseMemory.controllerContainer && room.controller) {
+    if ((!baseMemory.upgradeSpots || !baseMemory.overflowUpgradeSpots) && baseMemory.controllerContainer && room.controller) {
         const terrain = room.getTerrain();
         const structures = room.find(FIND_STRUCTURES);
         const tile = (p: RoomPosition) => `${p.x}_${p.y}`;
@@ -42,7 +43,7 @@ export function surveyBase(room: Room, baseMemory: BaseMemory, remotes: readonly
             ...room.find(FIND_SOURCES).map(s => tile(s.pos)),
             ...room.find(FIND_MINERALS).map(m => tile(m.pos)),
         ]);
-        baseMemory.upgradeSpots = chooseUpgradeSpots({
+        const input: UpgradeSpotInput = {
             layout: baseMemory.baseLayout,
             controller: { x: room.controller.pos.x, y: room.controller.pos.y },
             container: baseMemory.controllerContainer,
@@ -50,7 +51,9 @@ export function surveyBase(room: Room, baseMemory: BaseMemory, remotes: readonly
             isWall: (wx, wy) => terrain.get(wx, wy) === TERRAIN_MASK_WALL,
             blocked,
             builtRoads: new Set(structures.filter(s => s.structureType === STRUCTURE_ROAD).map(s => tile(s.pos))),
-        });
+        };
+        baseMemory.upgradeSpots ??= chooseUpgradeSpots(input);
+        baseMemory.overflowUpgradeSpots ??= chooseOverflowUpgradeSpots({ ...input, upgradeSpots: baseMemory.upgradeSpots });
     }
 
     surveyRemotes(room, baseMemory, spawnPos, remotes);
@@ -112,7 +115,7 @@ function roadPreferringCosts(homeRoom: RoomName, baseMemory: BaseMemory): (roomN
                 costs.set(coord.x, coord.y, Math.max(costs.get(coord.x, coord.y), cost));
             }
             // Upgraders stand on these for life, so routes go around them.
-            for (const spot of baseMemory.upgradeSpots ?? []) {
+            for (const spot of [...baseMemory.upgradeSpots ?? [], ...baseMemory.overflowUpgradeSpots ?? []]) {
                 costs.set(spot.x, spot.y, 0xff);
             }
         }

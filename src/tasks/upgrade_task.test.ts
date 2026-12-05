@@ -1,9 +1,10 @@
 import { describe, expect, test } from '@jest/globals';
-import { assignSpots, STATIC_UPGRADER_BODY, UPGRADER_BODY, upgradeTask } from './upgrade_task';
+import { assignSpots, OVERFLOW_UPGRADER_ROLE, STATIC_UPGRADER_BODY, UPGRADER_BODY, upgradeTask } from './upgrade_task';
 import { aRoom, energy, RoomSnapshotBuilder } from 'testing/builders/room_snapshot_builder';
 import { aBaseMemory, aTaskContext } from 'testing/builders/context';
 import { MyCreepSnapshot } from 'snapshot/types';
 import { buildBody } from 'spawning/body';
+import { WorkerState } from './behaviors';
 
 const task = { name: 'u', roomName: 'W1N1', type: 'upgrade' as const };
 // Controller at 25,25 (aRoom's default); the container 2 below it.
@@ -97,6 +98,63 @@ describe('upgradeTask.decide with upgrade spots', () => {
         const intents = upgradeTask.decide(task, c);
         expect(intents.filter(i => 'creepName' in i && i.creepName === 'b')).toContainEqual(
             { kind: 'move', creepName: 'b', target: { ...CONTAINER, roomName: 'W1N1' }, range: 1 });
+    });
+});
+
+describe('overflow upgraders', () => {
+    // A base whose container has only its own tile as a spot (W13S14), with a full storage.
+    const OVERFLOW = [{ x: 22, y: 23 }, { x: 28, y: 23 }];
+    const full = (stored = 1000000) => room().withStructure(STRUCTURE_STORAGE, 25, 35, { id: 'st' as Id<Structure>, store: energy(stored, 1000000) });
+    function octx(builder: RoomSnapshotBuilder, overflowUpgradeSpots = OVERFLOW, incomePerTick = 10) {
+        const home = builder.build();
+        return aTaskContext(home, {
+            economy: { incomePerTick },
+            baseMemory: aBaseMemory({ controllerContainer: CONTAINER, upgradeSpots: [CONTAINER], overflowUpgradeSpots }),
+        });
+    }
+    const overflowUpgrader = (extra: Partial<MyCreepSnapshot> = {}, memory: Partial<CreepMemory> = {}) =>
+        upgrader({ activeParts: { [WORK]: 4, [CARRY]: 4, [MOVE]: 4 }, store: energy(0, 200), ...extra }, { role: OVERFLOW_UPGRADER_ROLE, ...memory });
+
+    test('a full storage fills the overflow spots once the static spots are taken', () => {
+        // Budget: 9 from income + 39 from 980k stored above the reserve. One static spot (5 WORK at 800).
+        const requests = upgradeTask.getSpawnRequests(task, octx(full()));
+        expect(requests.map(r => [r.body.pattern, r.memory?.role, r.priority])).toEqual([
+            [STATIC_UPGRADER_BODY.pattern, undefined, 85],
+            [UPGRADER_BODY.pattern, OVERFLOW_UPGRADER_ROLE, 50],
+            [UPGRADER_BODY.pattern, OVERFLOW_UPGRADER_ROLE, 45],
+        ]);
+    });
+
+    test('none while the budget fits the static spots, without a storage, or with every overflow spot taken', () => {
+        // A small storage and income: the static upgrader covers the budget.
+        expect(upgradeTask.getSpawnRequests(task, octx(full(1000), OVERFLOW, 2)).map(r => r.memory?.role)).toEqual([undefined]);
+        expect(upgradeTask.getSpawnRequests(task, octx(room())).map(r => r.memory?.role)).toEqual([undefined]);
+        const busy = full().withMyCreep('s', 25, 27, upgrader({ activeParts: { [WORK]: 5, [CARRY]: 2, [MOVE]: 3 } }))
+            .withMyCreep('o1', 22, 23, overflowUpgrader()).withMyCreep('o2', 28, 23, overflowUpgrader());
+        expect(upgradeTask.getSpawnRequests(task, octx(busy))).toEqual([]);
+    });
+
+    test('take energy from storage, never the controller container', () => {
+        const c = octx(full().withMyCreep('o', 25, 30, overflowUpgrader()));
+        expect(upgradeTask.decide(task, c)).toContainEqual({ kind: 'move', creepName: 'o', target: c.home.structures.find(s => s.id === 'st')!.pos, range: 1 });
+        const atStorage = octx(full().withMyCreep('o', 25, 34, overflowUpgrader()));
+        expect(upgradeTask.decide(task, atStorage)).toContainEqual({ kind: 'withdraw', creepName: 'o', targetId: 'st', resource: RESOURCE_ENERGY });
+    });
+
+    test('walk to their spot, remembering it, and upgrade there', () => {
+        const working = { state: WorkerState.WORKING };
+        const away = octx(full().withMyCreep('o', 25, 30, overflowUpgrader({ store: energy(200, 200) }, working)));
+        expect(upgradeTask.decide(task, away)).toEqual([
+            { kind: 'move', creepName: 'o', target: { x: 22, y: 23, roomName: 'W1N1' }, range: 0 },
+            { kind: 'setCreepMemory', creepName: 'o', patch: { spot: { x: 22, y: 23 } } },
+        ]);
+        const there = octx(full().withMyCreep('o', 22, 23, overflowUpgrader({ store: energy(200, 200) }, { ...working, spot: { x: 22, y: 23 } })));
+        expect(upgradeTask.decide(task, there)).toEqual([{ kind: 'upgrade', creepName: 'o', targetId: there.home.controller!.id }]);
+    });
+
+    test('skip a spot something has been built on', () => {
+        const built = full().withStructure(STRUCTURE_EXTENSION, 22, 23);
+        expect(upgradeTask.getSpawnRequests(task, octx(built)).filter(r => r.memory?.role === OVERFLOW_UPGRADER_ROLE)).toHaveLength(1);
     });
 });
 

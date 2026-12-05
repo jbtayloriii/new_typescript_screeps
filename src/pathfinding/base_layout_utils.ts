@@ -715,6 +715,56 @@ export interface UpgradeSpotInput {
     readonly builtRoads?: ReadonlySet<string>;
 }
 
+/** Tiles taken by the layout (ramparts aside), blocked or built roads; plus the roads and planned links. */
+function layoutTiles(input: UpgradeSpotInput): { taken: Set<string>, roads: Set<string>, links: Coordinate[] } {
+    const taken = new Set<string>([...(input.blocked ?? []), ...(input.builtRoads ?? [])]);
+    const roads = new Set<string>(input.builtRoads ?? []);
+    const links: Coordinate[] = [];
+    for (const coords of Object.values(input.layout)) {
+        for (const coordString of coords) {
+            const { coord, structure } = basePlanCoordToBuildingObj(coordString);
+            if (structure === STRUCTURE_RAMPART) continue;
+            taken.add(key(coord));
+            if (structure === STRUCTURE_ROAD) roads.add(key(coord));
+            if (structure === STRUCTURE_LINK) links.push(coord);
+        }
+    }
+    return { taken, roads, links };
+}
+
+/** At most this many overflow upgraders (see `chooseOverflowUpgradeSpots`). */
+export const MAX_OVERFLOW_UPGRADE_SPOTS = 4;
+
+/**
+ * Tiles where overflow upgraders stand while upgrading (see `tasks/upgrade_task.ts`): free tiles
+ * within range 3 of the controller that aren't next to the controller container (that's where
+ * the static upgrade spots and the container's access road are), off every planned road and
+ * structure and off the room edge. Overflow upgraders walk to storage for energy, so the tiles
+ * closest to the spawn come first.
+ *
+ * A base whose controller container is boxed in by its core has only 1 or 2 upgrade spots
+ * (W13S14, W11S14), which capped upgrading while storage filled to 1M (2026-12-05).
+ */
+export function chooseOverflowUpgradeSpots(input: UpgradeSpotInput & { readonly upgradeSpots: readonly Coordinate[] }): Coordinate[] {
+    const { controller, container } = input;
+    const { taken } = layoutTiles(input);
+    input.upgradeSpots.forEach(s => taken.add(key(s)));
+    taken.add(key(container));
+    taken.add(key(controller));
+    const tiles: Coordinate[] = [];
+    for (let y = controller.y - 3; y <= controller.y + 3; y++) {
+        for (let x = controller.x - 3; x <= controller.x + 3; x++) {
+            const tile = { x, y };
+            if (x < 1 || y < 1 || x > 48 || y > 48 || input.isWall(x, y) || taken.has(key(tile)) || range(tile, container) <= 1) {
+                continue;
+            }
+            tiles.push(tile);
+        }
+    }
+    return tiles.sort((a, b) => range(a, input.spawn) - range(b, input.spawn) || manhattan(a, input.spawn) - manhattan(b, input.spawn)
+        || a.y - b.y || a.x - b.x).slice(0, MAX_OVERFLOW_UPGRADE_SPOTS);
+}
+
 /**
  * Tiles where upgraders stand for life (see `tasks/upgrade_task.ts`): the controller container's
  * tile and its free neighbors within range 3 of the controller, off every planned road and
@@ -728,18 +778,7 @@ export interface UpgradeSpotInput {
  */
 export function chooseUpgradeSpots(input: UpgradeSpotInput): Coordinate[] {
     const { controller, container } = input;
-    const taken = new Set<string>([...(input.blocked ?? []), ...(input.builtRoads ?? [])]);
-    const roads = new Set<string>(input.builtRoads ?? []);
-    const links: Coordinate[] = [];
-    for (const coords of Object.values(input.layout)) {
-        for (const coordString of coords) {
-            const { coord, structure } = basePlanCoordToBuildingObj(coordString);
-            if (structure === STRUCTURE_RAMPART) continue;
-            taken.add(key(coord));
-            if (structure === STRUCTURE_ROAD) roads.add(key(coord));
-            if (structure === STRUCTURE_LINK) links.push(coord);
-        }
-    }
+    const { taken, roads, links } = layoutTiles(input);
     const link = links.find(l => range(l, container) === 1 && range(l, controller) <= 3);
 
     let free = neighbors(container).filter(n => n.x >= 1 && n.y >= 1 && n.x <= 48 && n.y <= 48

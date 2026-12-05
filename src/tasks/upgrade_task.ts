@@ -3,7 +3,7 @@ import { Intent } from "intents/types";
 import { getRange } from "snapshot/queries";
 import { MyCreepSnapshot, Pos, StructureSnapshot } from "snapshot/types";
 import { buildBody } from "spawning/body";
-import { gatherEnergy, runWorker, upgradeController } from "./behaviors";
+import { Behavior, gatherEnergy, runWorker, upgradeController } from "./behaviors";
 import { upgradeWorkBudget } from "./economy";
 import { isRetiring, minersAtWork } from "./mine_task";
 import { BodyPattern, SpawnRequest, TaskContext, TaskDefinition, UpgradeTaskMemory } from "./types";
@@ -42,6 +42,61 @@ function upgradeSpots(ctx: TaskContext): Pos[] {
 }
 
 const sameTile = (a: { x: number, y: number }, b: { x: number, y: number }) => a.x === b.x && a.y === b.y;
+
+/** Upgraders that stand at an overflow spot (see `chooseOverflowUpgradeSpots`) and fetch their energy from storage. */
+export const OVERFLOW_UPGRADER_ROLE = 'overflowUpgrader';
+const isOverflow = (creep: MyCreepSnapshot) => creep.memory.role === OVERFLOW_UPGRADER_ROLE;
+
+function myStorage(ctx: TaskContext): StructureSnapshot | undefined {
+    return ctx.home.structures.find(s => s.structureType === STRUCTURE_STORAGE && s.owner === 'me');
+}
+
+/**
+ * The overflow spots in use: only alongside static upgraders (they're the ones the spots can't
+ * hold) and with a storage to draw from. A spot something has since been built on is skipped.
+ */
+function overflowSpots(ctx: TaskContext): Pos[] {
+    if (!controllerContainer(ctx) || !myStorage(ctx)) {
+        return [];
+    }
+    const blocked = (s: { x: number, y: number }) =>
+        ctx.home.structures.some(b => b.structureType !== STRUCTURE_RAMPART && sameTile(b.pos, s))
+        || ctx.home.constructionSites.some(c => sameTile(c.pos, s));
+    return (ctx.baseMemory.overflowUpgradeSpots ?? []).filter(s => !blocked(s)).map(s => ({ x: s.x, y: s.y, roomName: ctx.home.name }));
+}
+
+/** Withdraws from storage only, so overflow upgraders never drain the static upgraders' container. */
+const fromStorage: Behavior = (creep, room) => {
+    const storage = room.structures.find(s => s.structureType === STRUCTURE_STORAGE && s.owner === 'me' && (s.store?.energy ?? 0) > 0);
+    return storage ? {
+        action: actOrApproach(creep.pos, storage.pos, {
+            kind: 'withdraw', creepName: creep.name, targetId: storage.id as Id<StructureStorage>, resource: RESOURCE_ENERGY,
+        }),
+    } : {};
+};
+
+/**
+ * Upgrades from an overflow spot: walks there (remembering it), then upgrades. If another creep
+ * stands on it, upgrades from wherever it is once in range rather than waiting.
+ */
+function upgradeFromSpot(spot: Pos): Behavior {
+    return (creep, room) => {
+        const memory = creep.memory.spot && sameTile(creep.memory.spot, spot) ? undefined : { spot: { x: spot.x, y: spot.y } };
+        const controller = room.controller;
+        if (!controller?.my) {
+            return { memory };
+        }
+        const upgrade = { kind: 'upgrade' as const, creepName: creep.name, targetId: controller.id };
+        if (sameTile(creep.pos, spot)) {
+            return { action: upgrade, memory };
+        }
+        const taken = room.creepsPresent.some(c => c.name !== creep.name && sameTile(c.pos, spot));
+        if (taken && getRange(creep.pos, controller.pos) <= 3) {
+            return { action: upgrade, memory };
+        }
+        return { action: { kind: 'move', creepName: creep.name, target: spot, range: 0 }, memory };
+    };
+}
 
 /**
  * Gives each upgrader a spot: the one it remembers, unless another upgrader took it first (in
@@ -109,6 +164,11 @@ function decideStatic(creep: MyCreepSnapshot, spot: Pos, container: StructureSna
  * `chooseUpgradeSpots`), upgraders are static: one per spot, mostly WORK, each walking to its
  * spot once and staying there off the roads, and replaced before they die. Before that (or for
  * upgraders without a spot), they walk between their energy and the controller.
+ *
+ * When the static spots can't hold the budget (a full storage adds a WORK part per 25k), overflow
+ * upgraders make up the rest: one per overflow spot (see `chooseOverflowUpgradeSpots`), each
+ * walking between storage and its spot. They never take from the controller container. As
+ * storage drains, the budget falls and they stop being replaced.
  */
 export const upgradeTask: TaskDefinition<UpgradeTaskMemory> = {
     getSpawnRequests(task, ctx) {
@@ -118,8 +178,10 @@ export const upgradeTask: TaskDefinition<UpgradeTaskMemory> = {
         const spawn = ctx.home.structures.find(s => s.structureType === STRUCTURE_SPAWN && s.owner === 'me');
         const container = controllerContainer(ctx);
         const distance = spawn && container ? getRange(spawn.pos, container.pos) + WALK_MARGIN : 0;
-        const working = staticMode ? ctx.creeps.filter(c => !isRetiring(c, distance)) : ctx.creeps;
-        let work = working.reduce((sum, c) => sum + (c.activeParts[WORK] ?? 0), 0);
+        // Static upgraders are replaced early; overflow upgraders (only in static mode) just when they die.
+        const overflow = staticMode ? ctx.creeps.filter(isOverflow) : [];
+        const working = staticMode ? ctx.creeps.filter(c => !isOverflow(c) && !isRetiring(c, distance)) : ctx.creeps;
+        let work = [...working, ...overflow].reduce((sum, c) => sum + (c.activeParts[WORK] ?? 0), 0);
         const maxCreeps = staticMode ? spots.length : MAX_UPGRADERS;
         const requests: SpawnRequest[] = [];
         for (let i = working.length; i < maxCreeps && work < budget; i++) {
@@ -134,6 +196,18 @@ export const upgradeTask: TaskDefinition<UpgradeTaskMemory> = {
                 body,
             });
         }
+        const extraSpots = staticMode ? overflowSpots(ctx) : [];
+        for (let j = overflow.length; j < extraSpots.length && work < budget; j++) {
+            const body: BodyPattern = { ...UPGRADER_BODY, maxRepeats: Math.min(UPGRADER_BODY.maxRepeats, budget - work) };
+            const planned = buildBody(body, ctx.home.energyCapacityAvailable);
+            work += planned ? planned.filter(p => p === WORK).length : 1;
+            requests.push({
+                taskName: task.name,
+                priority: EXTRA_UPGRADER_PRIORITY - 5 * (spots.length + j - 1),
+                body,
+                memory: { role: OVERFLOW_UPGRADER_ROLE },
+            });
+        }
         return requests;
     },
 
@@ -144,12 +218,18 @@ export const upgradeTask: TaskDefinition<UpgradeTaskMemory> = {
         const container = controllerContainer(ctx);
         const spots = upgradeSpots(ctx);
         const active = ctx.creeps.filter(c => !c.spawning);
-        const assigned = container ? assignSpots(active, spots) : new Map<string, Pos>();
+        const assigned = container ? assignSpots(active.filter(c => !isOverflow(c)), spots) : new Map<string, Pos>();
+        const extra = assignSpots(active.filter(isOverflow), overflowSpots(ctx));
         return active.flatMap(creep => {
             const spot = assigned.get(creep.name);
-            return spot && container
-                ? decideStatic(creep, spot, container, ctx)
-                : runWorker(creep, ctx.home, gather, upgradeController);
+            const extraSpot = extra.get(creep.name);
+            if (spot && container) {
+                return decideStatic(creep, spot, container, ctx);
+            }
+            if (isOverflow(creep)) {
+                return runWorker(creep, ctx.home, fromStorage, extraSpot ? upgradeFromSpot(extraSpot) : upgradeController);
+            }
+            return runWorker(creep, ctx.home, gather, upgradeController);
         });
     },
 

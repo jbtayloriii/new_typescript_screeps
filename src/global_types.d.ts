@@ -75,6 +75,10 @@ declare global {
     // planner, or base/survey.ts for bases planned before them (see chooseUpgradeSpots)
     upgradeSpots?: Coordinate[];
 
+    // Tiles near the controller where overflow upgraders stand when the upgrade spots can't hold the
+    // upgrade budget (see chooseOverflowUpgradeSpots). From base/survey.ts; recomputed after a replan
+    overflowUpgradeSpots?: Coordinate[];
+
     // Path length from the initial spawn to each remote source, filled in by base/survey.ts
     remoteDistances?: { [sourceId: string]: number };
 
@@ -102,7 +106,7 @@ declare global {
     spot?: Coordinate;
 
     /** The creep's job within a task with several kinds of creeps (e.g. remote mining). */
-    role?: 'miner' | 'hauler' | 'claimer' | 'pioneer' | 'reserver' | 'scout' | 'melee' | 'ranged' | 'healer';
+    role?: 'miner' | 'hauler' | 'claimer' | 'pioneer' | 'reserver' | 'scout' | 'melee' | 'ranged' | 'healer' | 'overflowUpgrader';
 
     /** The room the creep is heading to, for tasks that move between rooms. */
     targetRoom?: RoomName;

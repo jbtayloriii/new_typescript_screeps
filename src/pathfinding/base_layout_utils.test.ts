@@ -1,7 +1,7 @@
 import { describe, expect, test } from '@jest/globals';
 import { BaseLayoutMap, Coordinate } from 'global_types';
 import {
-    BuiltStructure, chooseControllerContainerTile, chooseUpgradeSpots, findStampSlots, getInitialBaseCenter, GRID_SLOTS, planBaseLayout, planCore,
+    BuiltStructure, chooseControllerContainerTile, chooseOverflowUpgradeSpots, chooseUpgradeSpots, findStampSlots, getInitialBaseCenter, GRID_SLOTS, planBaseLayout, planCore,
     PROTECTED_STRUCTURES, PROTECTIVE_RAMPART_RCL,
 } from './base_layout_utils';
 import { BaseLayoutMapObj } from './base_layout_map_obj';
@@ -433,5 +433,26 @@ describe('chooseUpgradeSpots', () => {
         const withRoad = chooseUpgradeSpots({ ...rowAboveBlocked, builtRoads: new Set(['14_34']) });
         expect(withRoad).toContainEqual({ x: 13, y: 34 });
         expect(withRoad).not.toContainEqual({ x: 14, y: 34 });
+    });
+});
+
+describe('chooseOverflowUpgradeSpots', () => {
+    // W11S14: controller 14,31, container 14,33. Walls everywhere but these tiles.
+    const open = new Set(['11_29', '12_30', '13_29', '17_28', '12_28', '13_32', '11_31', '10_31', '14_33', '13_33', '14_34']);
+    const input = {
+        controller: { x: 14, y: 31 }, container: { x: 14, y: 33 }, spawn: { x: 12, y: 39 },
+        isWall: (x: number, y: number) => !open.has(`${x}_${y}`),
+        layout: { 2: ['14_33_c'], 4: ['13_33_r', '14_34_r', '11_31_r'] } as BaseLayoutMap,
+        upgradeSpots: [{ x: 14, y: 33 }],
+    };
+
+    test('free tiles within range 3 of the controller, away from the container, closest to the spawn first', () => {
+        // 13,32 is next to the container, 11,31 is a planned road and 10,31 is out of range.
+        expect(chooseOverflowUpgradeSpots(input)).toEqual([{ x: 12, y: 30 }, { x: 11, y: 29 }, { x: 13, y: 29 }, { x: 12, y: 28 }]);
+    });
+
+    test('skips blocked tiles and upgrade spots, at most 4', () => {
+        const spots = chooseOverflowUpgradeSpots({ ...input, blocked: new Set(['12_30']), upgradeSpots: [{ x: 14, y: 33 }, { x: 11, y: 29 }] });
+        expect(spots).toEqual([{ x: 13, y: 29 }, { x: 12, y: 28 }, { x: 17, y: 28 }]);
     });
 });

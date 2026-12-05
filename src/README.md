@@ -52,7 +52,7 @@ The empire is split into these pieces:
   |---|---|---|
   | `mine` (one per source) | harvesters (at most 2, never more than the source's open tiles), then 1 miner (`5×WORK + MOVE`) once affordable, replaced early | see "Mining" below |
   | `haul` (once a source has a container or a miner) | CARRY sized to those sources × path distance, plus a hauler while a mine has 1500+ energy waiting; retiring haulers replaced early | collect from source containers and dropped energy; deliver |
-  | `upgrade` | WORK parts sized to spare income (only part of it while storage is below 20k; + storage bonus above), at least 1 | gather energy (controller container before storage), upgrade the controller |
+  | `upgrade` | WORK parts sized to spare income (only part of it while storage is below 20k; + storage bonus above), at least 1. Static upgraders, one per upgrade spot; when the spots can't hold the budget, overflow upgraders, one per overflow spot | gather energy (controller container before storage), upgrade the controller. Overflow upgraders walk between storage and their spot near the controller |
   | `build` (while there are sites) | 1–3, by remaining work | gather energy, build the most important site (build priority order), closest among equals; done when none are left |
   | `repair` | 1 | repair critical structures, then damaged ones, then the weakest wall/rampart below its RCL target (only walls in the base layout); else upgrade |
   | `scout` (routine, from RCL 2) | one `[MOVE]`, only while a nearby room's intel is stale | visit rooms within 2 exits whose intel is missing or old, closest first |

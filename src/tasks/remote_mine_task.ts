@@ -349,7 +349,7 @@ export const remoteMineTask: TaskDefinition<RemoteMineTaskMemory> = {
         const route = ctx.baseMemory.remoteRoutes?.[task.targetRoom];
         if (!threatened && route) {
             intents.push(...planRemoteRoads(route, roadStage(task, ctx), ctx.world,
-                { room: ctx.home.name, tiles: ctx.baseMemory.upgradeSpots ?? [] }));
+                { room: ctx.home.name, tiles: [...ctx.baseMemory.upgradeSpots ?? [], ...ctx.baseMemory.overflowUpgradeSpots ?? []] }));
         }
         return intents;
     },
