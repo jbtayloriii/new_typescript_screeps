@@ -1,3 +1,4 @@
+import { findLinks } from "base/links";
 import { actOrApproach } from "intents/helpers";
 import { Intent } from "intents/types";
 import { getRange } from "snapshot/queries";
@@ -130,8 +131,9 @@ export function assignSpots(creeps: readonly MyCreepSnapshot[], spots: readonly 
 
 /**
  * A static upgrader: walks to its spot (upgrading on the way once in range), then upgrades every
- * tick, withdrawing from the controller container in the same tick when it's running low. It never leaves: when the
- * container is empty it waits for the filler or haulers to top it up.
+ * tick, withdrawing in the same tick when it's running low: from the controller link if it stands
+ * next to it (see `base/links.ts`), else from the controller container. It never leaves: when both
+ * are empty it waits for the filler, haulers or the link to top them up.
  */
 function decideStatic(creep: MyCreepSnapshot, spot: Pos, container: StructureSnapshot, ctx: TaskContext): Intent[] {
     const intents: Intent[] = [];
@@ -146,11 +148,15 @@ function decideStatic(creep: MyCreepSnapshot, spot: Pos, container: StructureSna
         intents.push({ kind: 'upgrade', creepName: creep.name, targetId: controller.id });
     }
     // Each WORK part spends 1 energy per tick. Withdraw once what's left after this tick's upgrade
-    // wouldn't cover the next one, so the upgrade never runs short.
+    // wouldn't cover the next one, so the upgrade never runs short. The controller link first
+    // (storage refills it for free), then the container.
     const work = creep.activeParts[WORK] ?? 0;
-    if (creep.store.energy < 2 * work && creep.store.freeCapacity > 0 && (container.store?.energy ?? 0) > 0
-        && getRange(creep.pos, container.pos) <= 1) {
-        intents.push({ kind: 'withdraw', creepName: creep.name, targetId: container.id as Id<StructureContainer>, resource: RESOURCE_ENERGY });
+    if (creep.store.energy < 2 * work && creep.store.freeCapacity > 0) {
+        const source = [findLinks(ctx.home).controller, container]
+            .find(s => s && (s.store?.energy ?? 0) > 0 && getRange(creep.pos, s.pos) <= 1);
+        if (source) {
+            intents.push({ kind: 'withdraw', creepName: creep.name, targetId: source.id as Id<AnyStoreStructure>, resource: RESOURCE_ENERGY });
+        }
     }
     return intents;
 }

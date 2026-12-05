@@ -48,6 +48,36 @@ describe('fillTask.decide', () => {
             { kind: 'transfer', creepName: 'f', targetId: 'ext', resource: RESOURCE_ENERGY });
     });
 
+    test('keeps the core link full once there is a controller link, after everything else', () => {
+        const withLinks = (extensionEnergy: number) => fillerCtx(base({ extensionEnergy })
+            .withRcl(5)
+            .withStructure(STRUCTURE_LINK, 21, 20, { id: 'core' as Id<Structure>, store: energy(0, 800) })
+            .withStructure(STRUCTURE_LINK, 26, 27, { id: 'ctrl' as Id<Structure>, store: energy(0, 800) })
+            .withMyCreep('f', 21, 21, filler({ store: energy(200, 200) })));
+        // The extension is out of reach, so the filler walks there (remembering it).
+        expect(fillTask.decide(task, withLinks(0))).toContainEqual(
+            { kind: 'setCreepMemory', creepName: 'f', patch: { targetId: 'ext' } });
+        expect(fillTask.decide(task, withLinks(50))).toContainEqual(
+            { kind: 'transfer', creepName: 'f', targetId: 'core', resource: RESOURCE_ENERGY });
+    });
+
+    test('empties the core link into storage while the controller link does not need it', () => {
+        const draining = (carried: number) => fillerCtx(base({ extensionEnergy: 50 }).withRcl(5)
+            .withStructure(STRUCTURE_LINK, 21, 20, { id: 'core' as Id<Structure>, store: energy(400, 800) })
+            .withMyCreep('f', 21, 21, filler({ store: energy(carried, 200) })));
+        expect(fillTask.decide(task, draining(0))).toEqual(
+            [{ kind: 'withdraw', creepName: 'f', targetId: 'core', resource: RESOURCE_ENERGY }]);
+        expect(fillTask.decide(task, draining(200))).toEqual(
+            [{ kind: 'transfer', creepName: 'f', targetId: 'storage', resource: RESOURCE_ENERGY }]);
+    });
+
+    test('leaves the core link alone without a controller link', () => {
+        const ctx = fillerCtx(base({ extensionEnergy: 50 }).withRcl(5)
+            .withStructure(STRUCTURE_LINK, 21, 20, { id: 'core' as Id<Structure>, store: energy(0, 800) })
+            .withMyCreep('f', 21, 21, filler({ store: energy(200, 200) })));
+        expect(fillTask.decide(task, ctx).filter(i => i.kind === 'transfer')).toEqual([]);
+    });
+
     test('goes back to the extensions once they need energy, even after feeding the controller container', () => {
         // W13S14: the filler remembered the controller container and kept feeding it while the spawn starved.
         const ctx = fillerCtx(base()

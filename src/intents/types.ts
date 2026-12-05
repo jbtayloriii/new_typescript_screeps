@@ -69,6 +69,9 @@ export type TowerRepairIntent = { kind: 'towerRepair'; towerId: Id<StructureTowe
 
 export type TowerIntent = TowerAttackIntent | TowerHealIntent | TowerRepairIntent;
 
+/** Sends `amount` energy from one link to another (3% is lost on the way). See base/links.ts. */
+export type LinkTransferIntent = { kind: 'linkTransfer'; linkId: Id<StructureLink>; targetId: Id<StructureLink>; amount: number };
+
 export type CreateConstructionSiteIntent = {
     kind: 'createConstructionSite';
     pos: Pos;
@@ -102,6 +105,7 @@ export type Intent =
     | SpawnIntent
     | RecycleIntent
     | TowerIntent
+    | LinkTransferIntent
     | CreateConstructionSiteIntent
     | SetCreepMemoryIntent;
 

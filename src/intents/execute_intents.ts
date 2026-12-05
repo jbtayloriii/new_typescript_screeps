@@ -111,6 +111,13 @@ export function executeIntent(intent: Intent): IntentReturnCode {
             return withTowerAndTarget(intent.towerId, intent.targetId, (tw, t) => tw.heal(t));
         case 'towerRepair':
             return withTowerAndTarget(intent.towerId, intent.targetId, (tw, t) => tw.repair(t));
+        case 'linkTransfer': {
+            const link = Game.getObjectById(intent.linkId);
+            if (!link) return ERR_NOT_FOUND;
+            const target = Game.getObjectById(intent.targetId);
+            if (!target) return ERR_INVALID_TARGET;
+            return link.transferEnergy(target, intent.amount);
+        }
         case 'createConstructionSite': {
             const room = Game.rooms[intent.pos.roomName];
             if (!room) return ERR_NOT_FOUND;

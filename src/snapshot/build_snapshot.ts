@@ -119,6 +119,9 @@ function toStructureSnapshot(structure: AnyStructure): StructureSnapshot {
     if ("store" in structure) {
         snapshot.store = toEnergyStore(structure.store as StoreDefinition);
     }
+    if (structure.structureType === STRUCTURE_LINK) {
+        snapshot.cooldown = structure.cooldown;
+    }
     if (structure.structureType === STRUCTURE_SPAWN) {
         snapshot.spawning = structure.spawning !== null;
         if (structure.spawning) {

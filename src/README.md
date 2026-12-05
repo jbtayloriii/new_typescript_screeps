@@ -265,8 +265,9 @@ Room ──► buildRoomSnapshot ──► RoomSnapshot ──► decide (pure) 
   otherwise a move toward the target. Failed intents are logged as one summary line per base per
   tick (routine `ERR_TIRED`/`ERR_BUSY` are skipped).
 - **Decisions** are pure functions from snapshots to intents: task definitions, `planSpawns`,
-  `planConstruction` ([base/construction.ts](base/construction.ts)) and `decideTowerIntents`
-  ([defense/tower_logic.ts](defense/tower_logic.ts)).
+  `planConstruction` ([base/construction.ts](base/construction.ts)), `decideTowerIntents`
+  ([defense/tower_logic.ts](defense/tower_logic.ts)) and `decideLinkIntents`
+  ([base/links.ts](base/links.ts)).
 
 ## Tick flow ([main.ts](main.ts))
 
@@ -291,10 +292,15 @@ Each tick:
       1. Assign orphaned creeps to tasks, or recycle them.
       2. Spawn creeps for the highest-priority open requests.
       3. Each task directs its creeps.
-      4. Safe mode if a spawn or tower is about to fall; towers attack, heal and repair.
+      4. Safe mode if a spawn or tower is about to fall; towers attack, heal and repair; links
+         send energy: source links (filled by their miners) to the controller link when it's
+         low, else to the core link by storage, which the filler empties into storage or, when
+         no source link can, fills from storage to feed the controller link. Static upgraders
+         next to the controller link draw from it before the controller container.
       5. Every 25 ticks, and right after a controller level-up, place construction sites for
          unbuilt structures from every unlocked layout level (except `NOT_YET_BUILT` types:
-         links, labs, terminal and others nothing uses yet), in build priority order (spawn →
+         labs, terminal and others nothing uses yet; links go controller, core, then sources,
+         up to the RCL's allowance), in build priority order (spawn →
          extensions → towers → containers → storage → ramparts → … → roads → walls), with
          roads only from RCL 3. At most 5 sites at a time for each structure type and
          everything more important than it, so less important sites never block more important

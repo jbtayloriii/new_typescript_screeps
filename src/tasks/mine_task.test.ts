@@ -1,7 +1,7 @@
 import { describe, expect, test } from '@jest/globals';
 import {
-    FIRST_MINER_PRIORITY, HARVESTER_BODY, HARVESTER_PRIORITY, isRetiring, MINER_BODY, minerBody, minersAtWork, mineTask,
-    needsHauling, REPLACEMENT_MINER_PRIORITY, SMALL_MINER_BODY,
+    FIRST_MINER_PRIORITY, HARVESTER_BODY, HARVESTER_PRIORITY, isMiner, isRetiring, LINK_MINER_BODY, linkMining, MINER_BODY,
+    minerBody, minersAtWork, mineTask, needsHauling, REPLACEMENT_MINER_PRIORITY, SMALL_MINER_BODY,
 } from './mine_task';
 import { aRoom, energy, RoomSnapshotBuilder } from 'testing/builders/room_snapshot_builder';
 import { aBaseMemory, aTaskContext } from 'testing/builders/context';
@@ -61,16 +61,16 @@ describe('mineTask.getSpawnRequests from RCL 2, before the full miner is afforda
     test('small miners share the source until their WORK adds up to 5', () => {
         // At 300 capacity each is [WORK, WORK, MOVE] (2 WORK), the last sized to what's missing.
         expect(mineTask.getSpawnRequests(task, ctx(room()))).toEqual([
-            { taskName: 'm', priority: FIRST_MINER_PRIORITY, body: { ...SMALL_MINER_BODY, maxRepeats: 4 } },
-            { taskName: 'm', priority: REPLACEMENT_MINER_PRIORITY - 1, body: { ...SMALL_MINER_BODY, maxRepeats: 2 } },
-            { taskName: 'm', priority: REPLACEMENT_MINER_PRIORITY - 2, body: { ...SMALL_MINER_BODY, maxRepeats: 0 } },
+            { taskName: 'm', priority: FIRST_MINER_PRIORITY, body: { ...SMALL_MINER_BODY, maxRepeats: 4 }, memory: { role: 'miner' } },
+            { taskName: 'm', priority: REPLACEMENT_MINER_PRIORITY - 1, body: { ...SMALL_MINER_BODY, maxRepeats: 2 }, memory: { role: 'miner' } },
+            { taskName: 'm', priority: REPLACEMENT_MINER_PRIORITY - 2, body: { ...SMALL_MINER_BODY, maxRepeats: 0 }, memory: { role: 'miner' } },
         ]);
     });
 
     test('one miner per open tile: a single-tile source gets one', () => {
         // W11S12's only source had one open tile.
         expect(mineTask.getSpawnRequests(task, ctx(room({ openSpots: 1 })))).toEqual([
-            { taskName: 'm', priority: FIRST_MINER_PRIORITY, body: { ...SMALL_MINER_BODY, maxRepeats: 4 } },
+            { taskName: 'm', priority: FIRST_MINER_PRIORITY, body: { ...SMALL_MINER_BODY, maxRepeats: 4 }, memory: { role: 'miner' } },
         ]);
         const working = room({ openSpots: 1 }).withMyCreep('a', 21, 21, miner({ activeParts: { [WORK]: 2, [MOVE]: 1 }, ticksToLive: 1000 }));
         expect(mineTask.getSpawnRequests(task, ctx(working))).toEqual([]);
@@ -79,8 +79,8 @@ describe('mineTask.getSpawnRequests from RCL 2, before the full miner is afforda
     test('counts the WORK of the miners already working', () => {
         const one = room().withMyCreep('a', 21, 21, miner({ activeParts: { [WORK]: 2, [MOVE]: 1 }, ticksToLive: 1000 }));
         expect(mineTask.getSpawnRequests(task, ctx(one))).toEqual([
-            { taskName: 'm', priority: REPLACEMENT_MINER_PRIORITY, body: { ...SMALL_MINER_BODY, maxRepeats: 2 } },
-            { taskName: 'm', priority: REPLACEMENT_MINER_PRIORITY - 1, body: { ...SMALL_MINER_BODY, maxRepeats: 0 } },
+            { taskName: 'm', priority: REPLACEMENT_MINER_PRIORITY, body: { ...SMALL_MINER_BODY, maxRepeats: 2 }, memory: { role: 'miner' } },
+            { taskName: 'm', priority: REPLACEMENT_MINER_PRIORITY - 1, body: { ...SMALL_MINER_BODY, maxRepeats: 0 }, memory: { role: 'miner' } },
         ]);
     });
 });
@@ -105,7 +105,7 @@ describe('minersAtWork', () => {
 describe('mineTask.getSpawnRequests once a miner is affordable', () => {
     test('requests the first miner at top priority when nobody works the source', () => {
         expect(mineTask.getSpawnRequests(task, ctx(room({ rich: true })))).toEqual([
-            { taskName: 'm', priority: FIRST_MINER_PRIORITY, body: MINER_BODY },
+            { taskName: 'm', priority: FIRST_MINER_PRIORITY, body: MINER_BODY, memory: { role: 'miner' } },
         ]);
     });
 
@@ -217,5 +217,49 @@ describe('needsHauling', () => {
         expect(needsHauling(task, room().build())).toBe(false);
         expect(needsHauling(task, room().withStructure(STRUCTURE_CONTAINER, 21, 21, { owner: 'none' }).build())).toBe(true);
         expect(needsHauling(task, room().withMyCreep('a', 19, 19, miner()).build())).toBe(true);
+    });
+});
+
+describe('link mining', () => {
+    // The container tile is 21,21; the source link is next to it at 20,22 (out of the controller's range 3).
+    const linkParts = { [WORK]: 5, [CARRY]: 1, [MOVE]: 1 };
+    const linkMiner = (stored: number, extra = {}) =>
+        miner({ memory: { taskName: 'm', baseRoomName: 'W1N1', role: 'miner' }, activeParts: linkParts, store: energy(stored, 50), ...extra });
+    const withLink = (linkEnergy = 0) => aRoom().withRcl(5).withEnergy(1800, 1800)
+        .withSource(20, 20, { id: SOURCE })
+        .withStructure(STRUCTURE_CONTAINER, 21, 21, { owner: 'none' })
+        .withStructure(STRUCTURE_LINK, 20, 22, { id: 'link' as Id<Structure>, store: energy(linkEnergy, 800) });
+
+    test('a source with a link gets a miner with a CARRY part', () => {
+        expect(minerBody(1800, 5, true)).toEqual(LINK_MINER_BODY);
+        expect(minerBody(1800, 5, false)).toEqual(MINER_BODY);
+        expect(mineTask.getSpawnRequests(task, ctx(withLink()))).toEqual([
+            { taskName: 'm', priority: FIRST_MINER_PRIORITY, body: LINK_MINER_BODY, memory: { role: 'miner' } },
+        ]);
+    });
+
+    test('miners are known by their role, or by having no CARRY', () => {
+        const home = withLink().withMyCreep('l', 21, 21, linkMiner(0)).withMyCreep('old', 19, 19, miner())
+            .withMyCreep('h', 19, 21, harvester()).build();
+        expect(home.creepsPresent.map(isMiner)).toEqual([true, true, false]);
+    });
+
+    test('transfers into the link as it harvests, once the next harvest would not fit', () => {
+        // 5 WORK harvest 10 a tick: at 40 of 50 the next harvest still fits, at 41 it doesn't.
+        const intentsAt = (stored: number, linkEnergy = 0) =>
+            mineTask.decide(task, ctx(withLink(linkEnergy).withMyCreep('a', 21, 21, linkMiner(stored))));
+        expect(intentsAt(39)).toEqual([{ kind: 'harvest', creepName: 'a', targetId: SOURCE }]);
+        expect(intentsAt(40)).toEqual([
+            { kind: 'harvest', creepName: 'a', targetId: SOURCE },
+            { kind: 'transfer', creepName: 'a', targetId: 'link', resource: RESOURCE_ENERGY },
+        ]);
+        // A full link: keep harvesting; the rest drops into the container.
+        expect(intentsAt(50, 800)).toEqual([{ kind: 'harvest', creepName: 'a', targetId: SOURCE }]);
+    });
+
+    test('the source no longer counts for hauling once a link miner works it', () => {
+        expect(linkMining(task, withLink().withMyCreep('a', 21, 21, linkMiner(0)).build())).toBe(true);
+        expect(linkMining(task, withLink().withMyCreep('a', 21, 21, miner()).build())).toBe(false);
+        expect(linkMining(task, room().withMyCreep('a', 21, 21, linkMiner(0)).build())).toBe(false);
     });
 });

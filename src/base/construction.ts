@@ -1,6 +1,8 @@
+import { BaseLayoutMap } from "global_types";
 import { CreateConstructionSiteIntent } from "intents/types";
 import { getLayoutCoordsBetweenLevels } from "pathfinding/base_layout_map_obj";
 import { RoomSnapshot } from "snapshot/types";
+import { CORE_LINK_RANGE, isControllerLinkPos, tileRange } from "./links";
 import { basePlanCoordToBuildingObj } from "utils/string_utils";
 
 /** How often (in ticks) unbuilt layout structures are placed as construction sites. */
@@ -25,7 +27,6 @@ export const ROAD_MIN_RCL = 3;
  * its logic lands. Already-built ones are left alone.
  */
 export const NOT_YET_BUILT: ReadonlySet<BuildableStructureConstant> = new Set([
-    STRUCTURE_LINK,        // until a link task moves energy
     STRUCTURE_EXTRACTOR,   // until mineral mining
     STRUCTURE_LAB,         // until reactions or boosts
     STRUCTURE_TERMINAL,    // until terminal/market code
@@ -56,6 +57,31 @@ export const BUILD_PRIORITY: readonly BuildableStructureConstant[] = [
     STRUCTURE_WALL,
 ];
 
+type PlannedBuilding = ReturnType<typeof basePlanCoordToBuildingObj>;
+
+/**
+ * The planned links to build at `level`, up to the RCL's link allowance: the controller link and
+ * the core link first (see base/links.ts), then the rest (source links) in the layout's order,
+ * longest haul first. Older layouts plan the controller link last (RCL 7), after the source
+ * links, so the levels they were planned at are ignored.
+ */
+export function linksToBuild(layout: BaseLayoutMap, home: RoomSnapshot, level: number): PlannedBuilding[] {
+    const planned: (PlannedBuilding & { level: number })[] = [];
+    for (let l = 1; l <= 8; l++) {
+        planned.push(...getLayoutCoordsBetweenLevels(layout, l - 1, l).map(c => ({ ...basePlanCoordToBuildingObj(c), level: l })));
+    }
+    const storage = planned.find(b => b.structure === STRUCTURE_STORAGE)?.coord;
+    const links = planned.filter(b => b.structure === STRUCTURE_LINK);
+    const controller = links.find(b => isControllerLinkPos(b.coord, home.controller?.pos));
+    const core = storage && links.find(b => b !== controller && tileRange(b.coord, storage) <= CORE_LINK_RANGE);
+    const rest = links.filter(b => b !== controller && b !== core);
+    const allowed = CONTROLLER_STRUCTURES[STRUCTURE_LINK][level] ?? 0;
+    return [controller, core, ...rest]
+        .filter((b): b is PlannedBuilding & { level: number } => b !== undefined)
+        .slice(0, allowed)
+        .map(({ coord, structure }) => ({ coord, structure }));
+}
+
 /** A structure type's place in BUILD_PRIORITY (lower is more important). */
 export function priorityOf(structure: StructureConstant): number {
     const index = BUILD_PRIORITY.indexOf(structure as BuildableStructureConstant);
@@ -71,7 +97,7 @@ export interface ConstructionPlan {
 /**
  * Every LAYOUT_REPLAN_INTERVAL ticks, and right after a controller level-up, places construction
  * sites for unbuilt structures from every unlocked layout level, in BUILD_PRIORITY order, except
- * NOT_YET_BUILT types. Re-applying all levels retries failed sites and rebuilds destroyed
+ * NOT_YET_BUILT types (links: see `linksToBuild`). Re-applying all levels retries failed sites and rebuilds destroyed
  * structures. Spots that already have the structure or a site are skipped.
  *
  * The site cap is per priority tier: a structure is placed only while fewer than
@@ -91,7 +117,11 @@ export function planConstruction(home: RoomSnapshot, base: Readonly<BaseMemory>)
         ...home.constructionSites.map(s => `${s.pos.x}_${s.pos.y}_${s.structureType}`),
     ]);
 
-    const planned = getLayoutCoordsBetweenLevels(base.baseLayout, 0, level).map(basePlanCoordToBuildingObj);
+    const planned = [
+        ...getLayoutCoordsBetweenLevels(base.baseLayout, 0, level).map(basePlanCoordToBuildingObj)
+            .filter(({ structure }) => structure !== STRUCTURE_LINK),
+        ...linksToBuild(base.baseLayout, home, level),
+    ];
 
     const candidates = planned
         .filter(({ structure }) => !NOT_YET_BUILT.has(structure))

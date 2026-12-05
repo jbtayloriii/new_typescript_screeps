@@ -150,9 +150,12 @@ changes, and built slots aren't reassigned.
 
 ### Links
 
-Three link targets beside the core link: each source and the controller. Order them by path
-distance from the storage, longest first. That way the first link at RCL 5 replaces the longest
-haul, so the order follows the room rather than a fixed rule.
+Three link targets beside the core link: the controller first, then each source by path
+distance from the storage, longest first. The core link and the controller link together feed
+the upgraders from storage, so they're the pair built at RCL 5. (Layouts planned before this put
+the controller in the distance order too; construction builds the controller and core links
+first whatever level they were planned at, then the source links in planned order, see
+`linksToBuild` in `base/construction.ts`.)
 
 - **Source link**: a free tile next to the miner's tile (the source container), so the miner
   can transfer without moving. Not on a road tile.
@@ -210,7 +213,6 @@ that are planned but not yet built, because nothing uses them yet:
 ```ts
 /** Structure types planned but not built until code uses them. Remove a type as its logic lands. */
 export const NOT_YET_BUILT: ReadonlySet<BuildableStructureConstant> = new Set([
-    STRUCTURE_LINK,        // until a link task moves energy
     STRUCTURE_EXTRACTOR,   // until mineral mining
     STRUCTURE_LAB,         // until reactions or boosts
     STRUCTURE_TERMINAL,    // until terminal/market code
@@ -258,7 +260,8 @@ Today's search stops after 50 candidates; finding 14 slots may need a higher lim
    count checks, `layoutVersion` and `cmd.layout`.
 2. **Tower and spawn stamps.** These are used straight away. This is the first version bump.
 3. **`NOT_YET_BUILT`**, then the controller container and road.
-4. **Link positions** (not built yet). Building them waits for a link task.
+4. **Link positions.** Built and run by `base/links.ts`: source links (filled by miners with a
+   CARRY part) and the core link feed the controller link.
 5. **Mineral**: extractor, container and road (not built until mineral mining).
 6. **Labs stamp** and the nuker/power spawn swap.
 7. Then expansion (phase 8) checks the full pure layout when it picks a spawn position.
@@ -296,7 +299,8 @@ dismantlers killed its only tower (3,000 hits, no rampart) in about 30 ticks, th
 - The core ring is for hub traffic: the factory stays, and the power spawn replaces the nuker
   (unless a nuker is already built there).
 - Plan every position now, but don't build types that nothing uses yet.
-- Order link targets by haul distance instead of a fixed order.
+- Order link targets by haul distance instead of a fixed order (the controller link aside: it
+  comes first).
 - Labs go after the stamp grid, accepting that in tight rooms they may be further from storage.
 
 ## Implementation notes

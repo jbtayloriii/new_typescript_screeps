@@ -34,6 +34,8 @@ export interface StructureSnapshot {
     readonly owner: Ownership;
     /** Present for structures with a store (spawns, extensions, towers, containers, storage...). */
     readonly store?: EnergyStore;
+    /** Present for links: ticks until the link can send again. */
+    readonly cooldown?: number;
     /** Present for spawns. */
     readonly spawning?: boolean;
     /** Present for spawns while they spawn a creep. */

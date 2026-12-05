@@ -1,6 +1,7 @@
+import { findLinks } from "base/links";
 import { Intent } from "intents/types";
 import { getRange } from "snapshot/queries";
-import { MyCreepSnapshot, Pos, RoomSnapshot, SourceSnapshot } from "snapshot/types";
+import { MyCreepSnapshot, Pos, RoomSnapshot, SourceSnapshot, StructureSnapshot } from "snapshot/types";
 import { bodyCost, buildBody, spawnTicks, ticksPerTile } from "spawning/body";
 import { deliverEnergy, gatherEnergy, runWorker } from "./behaviors";
 import { BodyPattern, MineTaskMemory, SpawnRequest, TaskContext, TaskDefinition, TaskMemory } from "./types";
@@ -8,6 +9,12 @@ import { BodyPattern, MineTaskMemory, SpawnRequest, TaskContext, TaskDefinition,
 /** 5 WORK parts harvest 10 energy/tick, all a source regenerates. Extra MOVE parts when affordable. */
 export const MINER_BODY: BodyPattern = { base: [WORK, WORK, WORK, WORK, WORK, MOVE], pattern: [MOVE], maxRepeats: 2 };
 export const MINER_COST = bodyCost(MINER_BODY.base!);
+/**
+ * A miner for a source with a link: a CARRY part so it can transfer what it harvests into the
+ * link instead of dropping it for haulers (see `base/links.ts`).
+ */
+export const LINK_MINER_BODY: BodyPattern = { base: [WORK, WORK, WORK, WORK, WORK, CARRY, MOVE], pattern: [MOVE], maxRepeats: 2 };
+export const LINK_MINER_COST = bodyCost(LINK_MINER_BODY.base!);
 /** WORK parts that harvest everything a source regenerates. */
 export const MINER_WORK_PER_SOURCE = MINER_BODY.base!.filter(p => p === WORK).length;
 /** Before the full miner is affordable: 2 to 5 WORK (2 at 300 energy capacity), one MOVE. */
@@ -36,9 +43,33 @@ export const SOURCE_CONTAINER_RCL = 2;
 /** Path length used when the base hasn't measured the real one yet. */
 export const DEFAULT_SOURCE_DISTANCE = 25;
 
-/** A miner has no CARRY: it only harvests, and its energy drops into the container (or onto the ground). */
+/**
+ * Miners are spawned with `role: 'miner'`. Most have no CARRY: they only harvest, and their
+ * energy drops into the container (or onto the ground). A link miner's CARRY only fills the
+ * source link. Miners spawned before the role have no CARRY, so that counts too.
+ */
 export function isMiner(creep: MyCreepSnapshot): boolean {
-    return (creep.activeParts[CARRY] ?? 0) === 0;
+    return creep.memory.role === 'miner' || (creep.activeParts[CARRY] ?? 0) === 0;
+}
+
+/** The source link this mine's miner fills: next to its container tile (or within 2 of the source without one). */
+export function mineLink(task: MineTaskMemory, home: RoomSnapshot): StructureSnapshot | undefined {
+    const source = home.sources.find(s => s.id === task.sourceId);
+    if (!source) {
+        return undefined;
+    }
+    const tile = tileOf(task, source);
+    return findLinks(home).sources.find(l => tile ? getRange(l.pos, tile) <= 1 : getRange(l.pos, source.pos) <= 2);
+}
+
+/**
+ * True when this mine's energy goes through its source link rather than haulers: the link is
+ * built and a miner with a CARRY part works the source. Haulers aren't sized for it (see
+ * `haulCarryNeeded`); whatever overflows into the container is still collected.
+ */
+export function linkMining(task: MineTaskMemory, home: RoomSnapshot): boolean {
+    return mineLink(task, home) !== undefined && home.creepsPresent.some(c =>
+        c.memory.taskName === task.name && isMiner(c) && !c.spawning && (c.activeParts[CARRY] ?? 0) > 0);
 }
 
 /**
@@ -107,8 +138,26 @@ function parkAndHarvest(creep: MyCreepSnapshot, source: SourceSnapshot, tile: Po
     return source.energy > 0 ? [{ kind: 'harvest', creepName: creep.name, targetId: source.id }] : [];
 }
 
-/** The miner body to request, given the WORK the source still lacks. */
-export function minerBody(energyCapacity: number, workMissing: number): BodyPattern {
+/**
+ * Transfers a link miner's energy into the source link next to it once the next harvest wouldn't
+ * fit, in the same tick as it harvests, so nothing drops. With the link full, it keeps harvesting
+ * and the extra drops into the container as before.
+ */
+function fillLink(creep: MyCreepSnapshot, link: StructureSnapshot | undefined): Intent[] {
+    const harvestPerTick = (creep.activeParts[WORK] ?? 0) * HARVEST_POWER;
+    if (!link || (creep.activeParts[CARRY] ?? 0) === 0 || creep.store.energy === 0
+        || creep.store.freeCapacity > harvestPerTick || (link.store?.freeCapacity ?? 0) === 0
+        || getRange(creep.pos, link.pos) > 1) {
+        return [];
+    }
+    return [{ kind: 'transfer', creepName: creep.name, targetId: link.id as Id<StructureLink>, resource: RESOURCE_ENERGY }];
+}
+
+/** The miner body to request, given the WORK the source still lacks and whether it has a link to fill. */
+export function minerBody(energyCapacity: number, workMissing: number, hasLink = false): BodyPattern {
+    if (hasLink && energyCapacity >= LINK_MINER_COST && workMissing >= MINER_WORK_PER_SOURCE) {
+        return LINK_MINER_BODY;
+    }
     if (energyCapacity >= MINER_COST && workMissing >= MINER_WORK_PER_SOURCE) {
         return MINER_BODY;
     }
@@ -128,6 +177,9 @@ export function minerBody(energyCapacity: number, workMissing: number): BodyPatt
  *   the container tile, the others beside the source. Miners are replaced early before they die.
  *   When a miner is working, the task releases its harvesters (they become orphans and are
  *   adopted, e.g. as haulers).
+ * - **Once the source's link is built** (RCL 6+, see `base/links.ts`): new miners get a CARRY
+ *   part and transfer into the link as they harvest. Haulers are no longer sized for the source
+ *   (`linkMining`); they only collect what overflows into the container when the link is full.
  * - **On collapse** (no creeps here and not enough energy for the miner it would spawn): one
  *   urgent harvester to recover with.
  *
@@ -158,8 +210,9 @@ export const mineTask: TaskDefinition<MineTaskMemory> = {
             const maxMiners = Math.max(1, Math.min(MAX_MINERS_PER_SOURCE, source.openSpots));
             const nobodyWorking = miners.length === 0 && harvesters.length === 0;
             const requests: SpawnRequest[] = [];
+            const hasLink = mineLink(task, ctx.home) !== undefined;
             for (let count = working.length; count < maxMiners && work < MINER_WORK_PER_SOURCE; count++) {
-                const body = minerBody(capacity, MINER_WORK_PER_SOURCE - work);
+                const body = minerBody(capacity, MINER_WORK_PER_SOURCE - work, hasLink);
                 const planned = buildBody(body, capacity);
                 if (requests.length === 0 && nobodyWorking && ctx.home.energyAvailable < (planned ? bodyCost(planned) : Infinity)) {
                     return [harvester(0)];
@@ -168,6 +221,7 @@ export const mineTask: TaskDefinition<MineTaskMemory> = {
                     taskName: task.name,
                     priority: requests.length === 0 && nobodyWorking ? FIRST_MINER_PRIORITY : REPLACEMENT_MINER_PRIORITY - requests.length,
                     body,
+                    memory: { role: 'miner' },
                 });
                 work += planned ? planned.filter(p => p === WORK).length : 1;
             }
@@ -194,6 +248,7 @@ export const mineTask: TaskDefinition<MineTaskMemory> = {
         const parked = (tile && harvesters.find(c => samePos(c.pos, tile))) ?? harvesters[0];
         const canPark = container && hasHauler(ctx.baseTasks, ctx.home);
         const walk = gatherEnergy({ fromStores: false, sourceId: source.id });
+        const link = mineLink(task, ctx.home);
         const intents: Intent[] = [];
 
         for (const creep of ctx.creeps) {
@@ -201,7 +256,7 @@ export const mineTask: TaskDefinition<MineTaskMemory> = {
                 continue;
             }
             if (isMiner(creep)) {
-                intents.push(...parkAndHarvest(creep, source, tile, ctx));
+                intents.push(...parkAndHarvest(creep, source, tile, ctx), ...fillLink(creep, link));
             } else if (minerWorking) {
                 intents.push({ kind: 'setCreepMemory', creepName: creep.name, patch: { taskName: '' } });
             } else if (creep === parked && canPark) {

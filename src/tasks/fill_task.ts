@@ -1,4 +1,5 @@
 import { actOrApproach } from "intents/helpers";
+import { coreLinkHasSurplus, coreLinkWantsEnergy, findLinks } from "base/links";
 import { Intent } from "intents/types";
 import { getMyStructures, getRange } from "snapshot/queries";
 import { RoomSnapshot, StructureSnapshot } from "snapshot/types";
@@ -36,7 +37,9 @@ export function haulerDelivery(ctx: TaskContext): Behavior {
 
 /**
  * Once the base has a storage: one filler takes energy from storage to the spawns and
- * extensions, then towers, then the controller container. Haulers then only carry energy into
+ * extensions, then towers, then the controller container, then the core link when the
+ * controller link needs it (see `base/links.ts`). Otherwise it empties the core link (where the
+ * source links send) into storage. Haulers then only carry energy into
  * storage (see `haulerDelivery`), so each trip is predictable and the base's busy tiles see one
  * creep instead of every hauler.
  *
@@ -64,14 +67,25 @@ export const fillTask: TaskDefinition<FillTaskMemory> = {
 
     decide(task, ctx) {
         const storage = myStorage(ctx.home);
+        const links = findLinks(ctx.home);
+        const drainCore = coreLinkHasSurplus(links) && (storage?.store?.freeCapacity ?? 0) > 0;
         const intents: Intent[] = [];
         for (const creep of ctx.creeps) {
             if (creep.spawning || !storage) {
                 continue;
             }
-            const target = fillTarget(creep, ctx.home);
+            const target = fillTarget(creep, ctx.home) ?? (coreLinkWantsEnergy(links) ? links.core! : null);
             if (target && creep.store.energy > 0) {
                 intents.push(...stepToIntents(creep.name, transferTo(creep, target)));
+            } else if (drainCore) {
+                // Empty the core link: take what it holds, and put it in storage once full.
+                intents.push(creep.store.freeCapacity > 0
+                    ? actOrApproach(creep.pos, links.core!.pos, {
+                        kind: 'withdraw', creepName: creep.name, targetId: links.core!.id as Id<StructureLink>, resource: RESOURCE_ENERGY,
+                    })
+                    : actOrApproach(creep.pos, storage.pos, {
+                        kind: 'transfer', creepName: creep.name, targetId: storage.id as Id<StructureStorage>, resource: RESOURCE_ENERGY,
+                    }));
             } else if (creep.store.freeCapacity > 0 && (storage.store?.energy ?? 0) > 0) {
                 intents.push(actOrApproach(creep.pos, storage.pos, {
                     kind: 'withdraw', creepName: creep.name, targetId: storage.id as Id<StructureStorage>, resource: RESOURCE_ENERGY,

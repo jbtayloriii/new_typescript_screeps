@@ -5,7 +5,7 @@ import { actOrApproach } from "intents/helpers";
 import { Behavior, runWorker, WorkerState } from "./behaviors";
 import { haulerDelivery } from "./fill_task";
 import { EnergyPile, findPiles, FindPilesOptions } from "./energy_piles";
-import { DEFAULT_SOURCE_DISTANCE, isRetiring, needsHauling } from "./mine_task";
+import { DEFAULT_SOURCE_DISTANCE, isRetiring, linkMining, needsHauling } from "./mine_task";
 import { OWNED_SOURCE_ENERGY_PER_TICK } from "./economy";
 import { BodyPattern, HaulTaskMemory, MineTaskMemory, SpawnRequest, TaskContext, TaskDefinition } from "./types";
 
@@ -51,14 +51,15 @@ export function mineBacklog(mine: MineTaskMemory, home: RoomSnapshot): number {
 
 /**
  * CARRY parts needed to carry every mine task's output: for each source, the energy produced
- * during one round trip from the spawn. Haulers also stop at many extensions, towers and the
+ * during one round trip from the spawn. Sources whose miner fills a link (`linkMining`) need
+ * none: only what overflows into their container is hauled. Haulers also stop at many extensions, towers and the
  * controller container, which this doesn't count, so while any mine has HAUL_BACKLOG energy
  * waiting, one more hauler's worth is added. The backlog check corrects the estimate.
  */
 export function haulCarryNeeded(ctx: TaskContext): number {
     const mines = haulingMines(ctx);
     let carryNeeded = 0;
-    for (const mine of mines) {
+    for (const mine of mines.filter(m => !linkMining(m, ctx.home))) {
         const distance = ctx.baseMemory.sourceDistances?.[mine.sourceId] ?? DEFAULT_SOURCE_DISTANCE;
         const roundTrip = 2 * distance + TRIP_OVERHEAD_TICKS;
         carryNeeded += Math.ceil(roundTrip * OWNED_SOURCE_ENERGY_PER_TICK / CARRY_CAPACITY);

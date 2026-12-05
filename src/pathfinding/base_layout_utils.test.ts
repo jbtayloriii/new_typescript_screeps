@@ -187,7 +187,7 @@ describe('planBaseLayout', () => {
         expect(again.upgradeSpots).toEqual(saved);
     });
 
-    test('places links next to the source and controller containers, longest haul first', () => {
+    test('places links next to the controller container first, then the source containers', () => {
         const { layout, controllerContainer } = planBaseLayout(layoutInputFor('W23S31'));
         const links = plannedList(layout).filter(p => p.structure === STRUCTURE_LINK).sort((a, b) => a.level - b.level);
         expect(links.map(l => l.level)).toEqual([5, 5, 6, 7]);
@@ -197,6 +197,7 @@ describe('planBaseLayout', () => {
         }
         const room = loadTestRoom('W23S31');
         const controllerLink = links.slice(1).find(l => Math.max(Math.abs(l.x - controllerContainer!.x), Math.abs(l.y - controllerContainer!.y)) === 1)!;
+        expect(controllerLink.level).toBe(5);
         expect(Math.max(Math.abs(controllerLink.x - room.controller!.x), Math.abs(controllerLink.y - room.controller!.y))).toBeLessThanOrEqual(3);
     });
 });

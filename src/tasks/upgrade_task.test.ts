@@ -88,6 +88,18 @@ describe('upgradeTask.decide with upgrade spots', () => {
         ]);
     });
 
+    test('withdraws from the controller link next to it before the container', () => {
+        // The link at 23,26 is next to the spot at 24,26 but not to the container's tile.
+        const withLink = (linkEnergy: number, at = { x: 24, y: 26 }) => ctx(room()
+            .withStructure(STRUCTURE_LINK, 23, 26, { id: 'link' as Id<Structure>, store: energy(linkEnergy, 800) })
+            .withMyCreep('a', at.x, at.y, upgrader({ store: energy(0, 100) }, { spot: at })));
+        const withdrawFrom = (c: ReturnType<typeof ctx>) => upgradeTask.decide(task, c)
+            .filter(i => i.kind === 'withdraw').map(i => 'targetId' in i && i.targetId);
+        expect(withdrawFrom(withLink(400))).toEqual(['link']);
+        expect(withdrawFrom(withLink(0))).toEqual(['cc']);
+        expect(withdrawFrom(withLink(400, CONTAINER))).toEqual(['cc']);
+    });
+
     test('waits at its spot while the container is empty', () => {
         const c = ctx(room({ containerEnergy: 0 }).withMyCreep('a', 24, 26, upgrader({ store: energy(0, 50) }, { spot: { x: 24, y: 26 } })));
         expect(upgradeTask.decide(task, c)).toEqual([]);

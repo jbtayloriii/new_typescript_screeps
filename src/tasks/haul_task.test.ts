@@ -30,6 +30,18 @@ describe('haulCarryNeeded', () => {
         expect(haulCarryNeeded(ctx(5))).toBe(6);
     });
 
+    test('skips a source whose miner fills a link', () => {
+        const linked = aRoom().withEnergy(800, 800)
+            .withSource(10, 10, { id: 'a' as Id<Source> }).withSource(40, 40, { id: 'b' as Id<Source> })
+            .withStructure(STRUCTURE_CONTAINER, 11, 11, { owner: 'none' })
+            .withStructure(STRUCTURE_CONTAINER, 41, 41, { owner: 'none' })
+            .withStructure(STRUCTURE_LINK, 12, 12, { store: energy(0, 800) })
+            .withMyCreep('m', 11, 11, { memory: { taskName: 'a', baseRoomName: 'W1N1', role: 'miner' }, activeParts: { [WORK]: 5, [CARRY]: 1, [MOVE]: 1 } })
+            .build();
+        const ctx = aTaskContext(linked, { baseTasks: [mine('a', 11), mine('b', 41)], baseMemory: aBaseMemory({ sourceDistances: { a: 20, b: 20 } }) });
+        expect(haulCarryNeeded(ctx)).toBe(9);
+    });
+
     test('adds a full hauler of CARRY while a mine has a backlog', () => {
         const backedUp = aRoom().withEnergy(800, 800)
             .withSource(10, 10, { id: 'a' as Id<Source> })

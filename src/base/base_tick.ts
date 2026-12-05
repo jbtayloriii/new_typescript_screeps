@@ -14,6 +14,7 @@ import { getTaskDefinition } from "tasks/registry";
 import { planTasks, TaskChanges } from "tasks/task_planning";
 import { EconomySummary, SpawnRequest, TaskContext, TaskMemory } from "tasks/types";
 import { planConstruction } from "./construction";
+import { decideLinkIntents } from "./links";
 
 /**
  * Pure decision steps for one base's tick. `Base` applies the results to Memory and the game.
@@ -81,7 +82,7 @@ export interface BaseTickPlan {
  * 1. Assign orphaned creeps to tasks (or recycle them).
  * 2. Spawn creeps for the highest-priority open requests.
  * 3. Each task directs its creeps.
- * 4. Safe mode if the base is overrun; towers defend, heal and repair.
+ * 4. Safe mode if the base is overrun; towers defend, heal and repair; links send energy to the controller.
  * 5. Construction sites are placed from the base layout.
  *
  * Assumes `tasks` were already reconciled this tick (see `reconcileTasks`).
@@ -127,6 +128,7 @@ export function decideBaseIntents(input: BaseTickInput, opts: { report?: boolean
     // 4. Defense.
     intents.push(...decideSafeMode(home));
     intents.push(...decideTowerIntents(home, plannedWallTiles(input.baseMemory.baseLayout)));
+    intents.push(...decideLinkIntents(home));
 
     // 5. Construction.
     const construction = planConstruction(home, input.baseMemory);

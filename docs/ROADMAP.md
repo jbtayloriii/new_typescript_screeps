@@ -167,8 +167,14 @@ base room.
       2 CARRY, 1 MOVE per 2 WORK), walk there once, withdraw from the container while upgrading,
       and are replaced before they die. Before, 5 walking upgraders stood on W11S14's roads around
       the container and blocked every hauler (2026-11-30).
-- [ ] Controller link (RCL 5+): storage link → controller link, so nobody carries energy to the
-      upgraders. Static upgraders next to it should draw from it before the container.
+- [x] Controller link (RCL 5+): core link → controller link, so nobody carries energy to the
+      upgraders (`base/links.ts`). The filler keeps the core link full; static upgraders next to
+      the controller link draw from it before the container, which stays as their buffer and the
+      backup for spots not next to the link. The core and controller links are built first
+      (`linksToBuild`), whatever RCL older layouts planned them at.
+- [x] Source links: miners get a CARRY and transfer into the link next to their container; source
+      links send to the controller link when it's low, else to the core link, which the filler
+      empties into storage. Haulers aren't sized for link-mined sources.
 
 **3. Size everything else to income**
 - [x] `computeEconomy`: income from miners/harvesters/remote miners, upkeep of non-upgraders.
@@ -310,7 +316,8 @@ base room.
       claimers clear other reservations with `attackController`.
 - Not yet: quad formations, kiting (ranged creeps stepping away from melee), boosts, towers and
   ramparts as tactical concerns (breaching ramparts, avoiding tower range), and automatic
-  attacks.
+  attacks. Next for attacks (intel, spawn priority, TOUGH, dismantlers, staging and retreat, boosts):
+  [ATTACKS.md](ATTACKS.md).
 
 ### Phase 6: Observability (can be done at any point)
 - [ ] Per-tick CPU and stats recorded in Memory.
@@ -330,7 +337,7 @@ Plan every structure each RCL allows, without moving anything built. Design in
 - [x] `NOT_YET_BUILT`: plan but don't build links, extractor, labs, terminal, factory, power
       spawn, nuker and observer until code uses them. Controller container and road move into
       the layout.
-- [x] Link positions (sources and controller, longest haul first), mineral extractor + container
+- [x] Link positions (controller first, then sources by longest haul), mineral extractor + container
       + road, 10-lab stamp, observer position. The power spawn takes the nuker's core slot
       (the nuker moves out, unless one is already built there).
 - [x] Protective ramparts over spawns, towers and storage from RCL 3 (layout version 3), built

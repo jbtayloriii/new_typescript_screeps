@@ -79,7 +79,7 @@ export const GRID_SLOTS = 14;
 /** Candidates the slot search looks at before giving up. */
 const MAX_SLOT_CANDIDATES = 300;
 
-/** Link targets beyond the core link get these RCLs, longest haul first. */
+/** Link targets beyond the core link get these RCLs: the controller first, then sources by longest haul. */
 const LINK_TARGET_LEVELS = [5, 6, 7];
 
 /** Roads, containers and the mineral's extractor are placed at these RCLs. */
@@ -237,8 +237,9 @@ export function planBaseLayout(input: LayoutInput): LayoutPlan {
         }
     }
 
-    // Links: one next to each source container and the controller container, longest haul first.
-    linkTargets.sort((a, b) => b.distance - a.distance);
+    // Links: one next to the controller container, then each source container, longest haul first.
+    // The controller's comes first: it and the core link feed the upgraders from storage.
+    linkTargets.sort((a, b) => Number(b.near !== null) - Number(a.near !== null) || b.distance - a.distance);
     linkTargets.forEach((target, i) => {
         const options = neighbors(target.tile)
             .filter(n => target.near === null || range(n, target.near) <= 3);

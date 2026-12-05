@@ -1,5 +1,5 @@
 import { describe, expect, test } from '@jest/globals';
-import { LAYOUT_REPLAN_INTERVAL, MAX_SITES_PER_ROOM, NOT_YET_BUILT, planConstruction, ROAD_MIN_RCL } from './construction';
+import { LAYOUT_REPLAN_INTERVAL, linksToBuild, MAX_SITES_PER_ROOM, NOT_YET_BUILT, planConstruction, ROAD_MIN_RCL } from './construction';
 import { aRoom } from 'testing/builders/room_snapshot_builder';
 import { basePlanObjToBasePlanCoordString } from 'utils/string_utils';
 
@@ -106,7 +106,40 @@ describe('planConstruction', () => {
         };
         const room = aRoom().withRcl(8).withTick(5000).build();
         expect(planConstruction(room, baseMemory({ baseLayout: layout })).intents.map(i => i.structureType))
-            .toEqual([STRUCTURE_TOWER]);
-        expect(NOT_YET_BUILT.has(STRUCTURE_LINK)).toBe(true);
+            .toEqual([STRUCTURE_TOWER, STRUCTURE_LINK]);
+        expect(NOT_YET_BUILT.has(STRUCTURE_LINK)).toBe(false);
+    });
+});
+
+describe('linksToBuild', () => {
+    // Controller at 25,25 (see withRcl); storage at 10,10. Laid out like W11S14's: the source
+    // links planned first and the controller link last.
+    const layout = {
+        4: [coord(10, 10, STRUCTURE_STORAGE)],
+        5: [coord(11, 10, STRUCTURE_LINK), coord(40, 40, STRUCTURE_LINK)],
+        6: [coord(5, 40, STRUCTURE_LINK)],
+        7: [coord(27, 27, STRUCTURE_LINK)],
+    };
+    const at = (rcl: number) => linksToBuild(layout, aRoom().withRcl(rcl).build(), rcl).map(b => `${b.coord.x},${b.coord.y}`);
+
+    test('none before RCL 5', () => {
+        expect(at(4)).toEqual([]);
+    });
+
+    test('the controller link and the core link at RCL 5, whatever level they were planned at', () => {
+        expect(at(5)).toEqual(['27,27', '11,10']);
+    });
+
+    test('then the source links in planned order, as the RCL allows more', () => {
+        expect(at(6)).toEqual(['27,27', '11,10', '40,40']);
+        expect(at(7)).toEqual(['27,27', '11,10', '40,40', '5,40']);
+        expect(at(8)).toEqual(['27,27', '11,10', '40,40', '5,40']);
+    });
+
+    test('planConstruction places them at RCL 5', () => {
+        const room = aRoom().withRcl(5).withTick(5000).withStructure(STRUCTURE_STORAGE, 10, 10).build();
+        const memory = baseMemory({ baseLayout: layout });
+        expect(planConstruction(room, memory).intents.filter(i => i.structureType === STRUCTURE_LINK).map(i => i.pos))
+            .toEqual([{ x: 27, y: 27, roomName: 'W1N1' }, { x: 11, y: 10, roomName: 'W1N1' }]);
     });
 });
