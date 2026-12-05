@@ -55,6 +55,18 @@ describe('planSpawns', () => {
         ]);
     });
 
+    test('one task can fill several spawns in the same tick, each creep with its own name', () => {
+        const room = aRoom().withTick(500).withEnergy(400, 400).withSpawn(10, 10).withSpawn(30, 30).build();
+        const small: SpawnRequest = { taskName: 'W1N1_build_3', priority: 80, body: { pattern: [WORK, CARRY, MOVE], maxRepeats: 1 } };
+
+        const intents = planSpawns(room, [small, small]);
+
+        expect(intents.map(i => [i.name, i.spawnId])).toEqual([
+            ['W1N1_build_3_500_0', room.structures[0].id],
+            ['W1N1_build_3_500_1', room.structures[1].id],
+        ]);
+    });
+
     test('later spawns only get the energy left over', () => {
         const room = aRoom().withEnergy(400, 400).withSpawn(10, 10).withSpawn(30, 30).build();
         // The first urgent request uses all 400 energy (2 repeats), so the second spawn waits.
