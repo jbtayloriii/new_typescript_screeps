@@ -1,7 +1,7 @@
 import { describe, expect, test } from '@jest/globals';
 import {
-    FIRST_MINER_PRIORITY, HARVESTER_BODY, HARVESTER_PRIORITY, isRetiring, MINER_BODY, mineTask,
-    needsHauling, REPLACEMENT_MINER_PRIORITY,
+    FIRST_MINER_PRIORITY, HARVESTER_BODY, HARVESTER_PRIORITY, isRetiring, MINER_BODY, minerBody, minersAtWork, mineTask,
+    needsHauling, REPLACEMENT_MINER_PRIORITY, SMALL_MINER_BODY,
 } from './mine_task';
 import { aRoom, energy, RoomSnapshotBuilder } from 'testing/builders/room_snapshot_builder';
 import { aBaseMemory, aTaskContext } from 'testing/builders/context';
@@ -17,9 +17,9 @@ const harvester = (extra: Partial<CreepMemory> = {}) =>
 const task: MineTaskMemory = { name: 'm', roomName: 'W1N1', type: 'mine', sourceId: SOURCE, containerTile: TILE };
 const haulTask: TaskMemory = { name: 'haul', roomName: 'W1N1', type: 'haul' };
 
-/** A room with the source; `rich` rooms can afford a miner. */
-function room(opts: { rich?: boolean, openSpots?: number } = {}): RoomSnapshotBuilder {
-    const builder = aRoom().withRcl(2).withSource(20, 20, { id: SOURCE, openSpots: opts.openSpots ?? 8 });
+/** A room with the source (RCL 2 unless given); `rich` rooms can afford the full miner. */
+function room(opts: { rich?: boolean, openSpots?: number, rcl?: number } = {}): RoomSnapshotBuilder {
+    const builder = aRoom().withRcl(opts.rcl ?? 2).withSource(20, 20, { id: SOURCE, openSpots: opts.openSpots ?? 8 });
     return opts.rich ? builder.withEnergy(550, 550) : builder.withEnergy(300, 300);
 }
 
@@ -43,17 +43,62 @@ describe('isRetiring', () => {
     });
 });
 
-describe('mineTask.getSpawnRequests before a miner is affordable', () => {
+describe('mineTask.getSpawnRequests at RCL 1', () => {
     test('requests harvesters, the first urgent', () => {
-        expect(mineTask.getSpawnRequests(task, ctx(room()))).toEqual([
+        expect(mineTask.getSpawnRequests(task, ctx(room({ rcl: 1 })))).toEqual([
             { taskName: 'm', priority: HARVESTER_PRIORITY, body: HARVESTER_BODY, urgent: true },
             { taskName: 'm', priority: HARVESTER_PRIORITY - 10, body: HARVESTER_BODY, urgent: false },
         ]);
     });
 
     test('never more harvesters than the source has open tiles', () => {
-        expect(mineTask.getSpawnRequests(task, ctx(room({ openSpots: 1 })))).toHaveLength(1);
-        expect(mineTask.getSpawnRequests(task, ctx(room({ openSpots: 1 }).withMyCreep('h', 19, 19, harvester())))).toEqual([]);
+        expect(mineTask.getSpawnRequests(task, ctx(room({ rcl: 1, openSpots: 1 })))).toHaveLength(1);
+        expect(mineTask.getSpawnRequests(task, ctx(room({ rcl: 1, openSpots: 1 }).withMyCreep('h', 19, 19, harvester())))).toEqual([]);
+    });
+});
+
+describe('mineTask.getSpawnRequests from RCL 2, before the full miner is affordable', () => {
+    test('small miners share the source until their WORK adds up to 5', () => {
+        // At 300 capacity each is [WORK, WORK, MOVE] (2 WORK), the last sized to what's missing.
+        expect(mineTask.getSpawnRequests(task, ctx(room()))).toEqual([
+            { taskName: 'm', priority: FIRST_MINER_PRIORITY, body: { ...SMALL_MINER_BODY, maxRepeats: 4 } },
+            { taskName: 'm', priority: REPLACEMENT_MINER_PRIORITY - 1, body: { ...SMALL_MINER_BODY, maxRepeats: 2 } },
+            { taskName: 'm', priority: REPLACEMENT_MINER_PRIORITY - 2, body: { ...SMALL_MINER_BODY, maxRepeats: 0 } },
+        ]);
+    });
+
+    test('one miner per open tile: a single-tile source gets one', () => {
+        // W11S12's only source had one open tile.
+        expect(mineTask.getSpawnRequests(task, ctx(room({ openSpots: 1 })))).toEqual([
+            { taskName: 'm', priority: FIRST_MINER_PRIORITY, body: { ...SMALL_MINER_BODY, maxRepeats: 4 } },
+        ]);
+        const working = room({ openSpots: 1 }).withMyCreep('a', 21, 21, miner({ activeParts: { [WORK]: 2, [MOVE]: 1 }, ticksToLive: 1000 }));
+        expect(mineTask.getSpawnRequests(task, ctx(working))).toEqual([]);
+    });
+
+    test('counts the WORK of the miners already working', () => {
+        const one = room().withMyCreep('a', 21, 21, miner({ activeParts: { [WORK]: 2, [MOVE]: 1 }, ticksToLive: 1000 }));
+        expect(mineTask.getSpawnRequests(task, ctx(one))).toEqual([
+            { taskName: 'm', priority: REPLACEMENT_MINER_PRIORITY, body: { ...SMALL_MINER_BODY, maxRepeats: 2 } },
+            { taskName: 'm', priority: REPLACEMENT_MINER_PRIORITY - 1, body: { ...SMALL_MINER_BODY, maxRepeats: 0 } },
+        ]);
+    });
+});
+
+describe('minerBody', () => {
+    test('the full miner once affordable, else a small one capped to the WORK still missing', () => {
+        expect(minerBody(550, 5)).toBe(MINER_BODY);
+        expect(minerBody(550, 3)).toEqual({ ...SMALL_MINER_BODY, maxRepeats: 2 });
+        expect(minerBody(300, 5)).toEqual({ ...SMALL_MINER_BODY, maxRepeats: 4 });
+    });
+});
+
+describe('minersAtWork', () => {
+    test('true once a miner of one of the base\'s mine tasks is out of the spawn', () => {
+        expect(minersAtWork([task], room().withMyCreep('h', 21, 21, harvester()).build())).toBe(false);
+        expect(minersAtWork([task], room().withMyCreep('a', 21, 21, miner({ spawning: true })).build())).toBe(false);
+        expect(minersAtWork([task], room().withMyCreep('a', 21, 21, miner()).build())).toBe(true);
+        expect(minersAtWork([], room().withMyCreep('a', 21, 21, miner()).build())).toBe(false);
     });
 });
 

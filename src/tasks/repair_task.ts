@@ -1,6 +1,7 @@
 import { plannedWallTiles } from "defense/repair_targets";
 import { gatherEnergy, repairNearest, runWorker } from "./behaviors";
 import { BodyPattern, RepairTaskMemory, TaskDefinition } from "./types";
+import { minersAtWork } from "./mine_task";
 
 export const REPAIRER_BODY: BodyPattern = { pattern: [WORK, CARRY, MOVE], maxRepeats: 2 };
 export const REPAIR_PRIORITY = 60;
@@ -12,7 +13,7 @@ export const repairTask: TaskDefinition<RepairTaskMemory> = {
     },
 
     decide(task, ctx) {
-        const gather = gatherEnergy({ fromStores: true, fromDrops: true });
+        const gather = gatherEnergy({ fromStores: true, fromDrops: true, harvest: !minersAtWork(ctx.baseTasks, ctx.home) });
         const repair = repairNearest(plannedWallTiles(ctx.baseMemory.baseLayout));
         return ctx.creeps.flatMap(creep => runWorker(creep, ctx.home, gather, repair));
     },

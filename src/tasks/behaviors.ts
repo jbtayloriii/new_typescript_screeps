@@ -173,18 +173,22 @@ function rememberTarget(creep: MyCreepSnapshot, targetId: Id<_HasId>): Partial<C
  * - With `fromStores`, first withdraws from ruins, then storage, then the controller container,
  *   then other containers. With `controllerContainerFirst` too (upgraders), the controller
  *   container comes before storage, since haulers fill it first and storage is the base's reserve.
- *   With `fromDrops` too (builders, repairers), the closest dropped energy (at least MIN_PICKUP)
+ *   With `fromDrops` too (builders, repairers, upgraders, pioneers), the closest dropped energy (at least MIN_PICKUP)
  *   comes right after storage, ahead of any container: it decays, and before a source's container
  *   is built, a miner's energy only ever lands on the ground.
  * - Otherwise harvests: from `sourceId` if given, else the remembered source, else the source
  *   with the most free tiles (ties broken by range). Sources whose tiles are all taken are
  *   skipped, so creeps wait instead of crowding a source (see `freeSpots`).
+ * - With `harvest: false` (once the base's miners work its sources, see `minersAtWork`), never
+ *   harvests: the creep waits for energy in stores or on the ground, and the source's tiles stay
+ *   free for the miners.
  */
 export function gatherEnergy(opts: {
     fromStores: boolean,
     controllerContainerFirst?: boolean,
     fromDrops?: boolean,
     sourceId?: Id<Source>,
+    harvest?: boolean,
 }): Behavior {
     return (creep, room) => {
         if (opts.fromStores) {
@@ -192,6 +196,9 @@ export function gatherEnergy(opts: {
             if (take) {
                 return take;
             }
+        }
+        if (opts.harvest === false) {
+            return {};
         }
 
         const source = chooseSource(creep, room, opts.sourceId);

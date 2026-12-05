@@ -107,7 +107,7 @@ function decidePioneer(creep: MyCreepSnapshot, task: ClaimTaskMemory, ctx: TaskC
     // Harvest in the new room and build its spawn; buildNearest upgrades when there's nothing to
     // build. A claimed room is lost if its controller downgrades at RCL 1, so upgrade first then.
     const downgrading = live.controller?.my && live.controller.ticksToDowngrade < DOWNGRADE_UPGRADE_TICKS;
-    return runWorker(creep, live, gatherEnergy({ fromStores: true }), downgrading ? upgradeController : buildNearest);
+    return runWorker(creep, live, gatherEnergy({ fromStores: true, fromDrops: true }), downgrading ? upgradeController : buildNearest);
 }
 
 /**

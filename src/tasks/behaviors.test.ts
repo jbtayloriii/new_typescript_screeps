@@ -216,6 +216,16 @@ describe('gatherEnergy', () => {
         });
     });
 
+    test('with harvest off (miners at work), waits for drops or stores instead of harvesting', () => {
+        const builder = aRoom().withSource(11, 11).withMyCreep('c', 10, 10, { memory: mem() });
+        const idle = builder.build();
+        expect(gatherEnergy({ fromStores: true, fromDrops: true, harvest: false })(idle.creepsPresent[0], idle)).toEqual({});
+
+        const dropped = builder.withDrop(12, 12, 200).build();
+        expect(gatherEnergy({ fromStores: true, fromDrops: true, harvest: false })(dropped.creepsPresent[0], dropped).action)
+            .toEqual({ kind: 'move', creepName: 'c', target: dropped.droppedResources[0].pos, range: 1 });
+    });
+
     test('keeps a remembered source without rewriting memory', () => {
         const room = aRoom().withSource(12, 10).withSource(40, 40).build();
         const far = room.sources[1];

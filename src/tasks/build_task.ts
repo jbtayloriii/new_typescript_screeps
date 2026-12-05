@@ -1,6 +1,7 @@
 import { buildNearest, gatherEnergy, runWorker } from "./behaviors";
 import { desiredBuilderCount } from "./economy";
 import { BodyPattern, BuildTaskMemory, SpawnRequest, TaskDefinition } from "./types";
+import { minersAtWork } from "./mine_task";
 
 export const BUILDER_BODY: BodyPattern = { pattern: [WORK, CARRY, MOVE], maxRepeats: 5 };
 export const BUILD_PRIORITY = 80;
@@ -19,7 +20,7 @@ export const buildTask: TaskDefinition<BuildTaskMemory> = {
     },
 
     decide(task, ctx) {
-        const gather = gatherEnergy({ fromStores: true, fromDrops: true });
+        const gather = gatherEnergy({ fromStores: true, fromDrops: true, harvest: !minersAtWork(ctx.baseTasks, ctx.home) });
         return ctx.creeps.flatMap(creep => runWorker(creep, ctx.home, gather, buildNearest));
     },
 

@@ -1,13 +1,25 @@
 import { Intent } from "intents/types";
 import { getRange } from "snapshot/queries";
 import { MyCreepSnapshot, Pos, RoomSnapshot, SourceSnapshot } from "snapshot/types";
-import { bodyCost, spawnTicks, ticksPerTile } from "spawning/body";
+import { bodyCost, buildBody, spawnTicks, ticksPerTile } from "spawning/body";
 import { deliverEnergy, gatherEnergy, runWorker } from "./behaviors";
 import { BodyPattern, MineTaskMemory, SpawnRequest, TaskContext, TaskDefinition, TaskMemory } from "./types";
 
 /** 5 WORK parts harvest 10 energy/tick, all a source regenerates. Extra MOVE parts when affordable. */
 export const MINER_BODY: BodyPattern = { base: [WORK, WORK, WORK, WORK, WORK, MOVE], pattern: [MOVE], maxRepeats: 2 };
 export const MINER_COST = bodyCost(MINER_BODY.base!);
+/** WORK parts that harvest everything a source regenerates. */
+export const MINER_WORK_PER_SOURCE = MINER_BODY.base!.filter(p => p === WORK).length;
+/** Before the full miner is affordable: 2 to 5 WORK (2 at 300 energy capacity), one MOVE. */
+export const SMALL_MINER_BODY: BodyPattern = { base: [WORK, MOVE], pattern: [WORK], maxRepeats: MINER_WORK_PER_SOURCE - 1 };
+/** Small miners share a source (one per open tile) until their WORK adds up to a full miner's. */
+export const MAX_MINERS_PER_SOURCE = 3;
+/**
+ * Miners take over from harvesters at this RCL, sized to the base's energy capacity. From here
+ * only miners harvest the base's sources; other creeps take the energy they drop (see
+ * `gatherEnergy`'s `harvest` option), so nobody else needs the source's tiles.
+ */
+export const MINER_RCL = 2;
 
 /** Before a miner is affordable: harvesters that walk their energy back (or park on a container). */
 export const HARVESTER_BODY: BodyPattern = { pattern: [WORK, CARRY, MOVE], maxRepeats: 3 };
@@ -65,6 +77,16 @@ export function needsHauling(task: MineTaskMemory, home: RoomSnapshot): boolean 
         || home.creepsPresent.some(c => c.memory.taskName === task.name && isMiner(c));
 }
 
+/**
+ * True once a miner (not spawning) works one of the base's sources. From then on, other creeps
+ * stop harvesting (`gatherEnergy`'s `harvest: false`) and take the energy the miners drop. If the
+ * miners die without a replacement, this turns false and they harvest again.
+ */
+export function minersAtWork(baseTasks: readonly TaskMemory[], home: RoomSnapshot): boolean {
+    const mineTasks = new Set(baseTasks.filter(t => t.type === 'mine').map(t => t.name));
+    return home.creepsPresent.some(c => mineTasks.has(c.memory.taskName) && isMiner(c) && !c.spawning);
+}
+
 /** True if any of the base's haul task creeps is in the room and not spawning. */
 function hasHauler(baseTasks: readonly TaskMemory[], home: RoomSnapshot): boolean {
     const haulTasks = new Set(baseTasks.filter(t => t.type === 'haul').map(t => t.name));
@@ -85,18 +107,29 @@ function parkAndHarvest(creep: MyCreepSnapshot, source: SourceSnapshot, tile: Po
     return source.energy > 0 ? [{ kind: 'harvest', creepName: creep.name, targetId: source.id }] : [];
 }
 
+/** The miner body to request, given the WORK the source still lacks. */
+export function minerBody(energyCapacity: number, workMissing: number): BodyPattern {
+    if (energyCapacity >= MINER_COST && workMissing >= MINER_WORK_PER_SOURCE) {
+        return MINER_BODY;
+    }
+    return { ...SMALL_MINER_BODY, maxRepeats: Math.max(0, Math.min(SMALL_MINER_BODY.maxRepeats, workMissing - 1)) };
+}
+
 /**
  * Everything to do with one of the base's own sources, adapting as the base grows:
  *
- * - **Before a miner is affordable** (energy capacity < 550): up to 2 harvesters, never more than
- *   the source has open tiles. They harvest and walk the energy back. Once the source's container
- *   exists and the base has a hauler, one harvester parks on the container and keeps harvesting:
- *   a full creep drops the extra into the container under it, for haulers to take.
- * - **Once a miner is affordable**: one miner (`5×WORK + MOVE`) parked on the container tile,
- *   replaced early before it dies. When a miner is working, the task releases its harvesters
- *   (they become orphans and are adopted, e.g. as haulers).
- * - **On collapse** (no creeps here and not enough energy for a miner): one urgent harvester to
- *   recover with.
+ * - **At RCL 1** (unless the full miner is already affordable): up to 2 harvesters, never more
+ *   than the source has open tiles. They harvest and walk the energy back. Once the source's
+ *   container exists and the base has a hauler, one harvester parks on the container and keeps
+ *   harvesting: a full creep drops the extra into the container under it, for haulers to take.
+ * - **From RCL 2**: miners, sized to the energy capacity. The full miner (`5×WORK + MOVE`, from
+ *   550) works the source alone; before that, smaller miners (2 WORK at 300) share it, one per
+ *   open tile and at most MAX_MINERS_PER_SOURCE, until their WORK adds up to 5. The first parks on
+ *   the container tile, the others beside the source. Miners are replaced early before they die.
+ *   When a miner is working, the task releases its harvesters (they become orphans and are
+ *   adopted, e.g. as haulers).
+ * - **On collapse** (no creeps here and not enough energy for the miner it would spawn): one
+ *   urgent harvester to recover with.
  *
  * The container is an optimization, not a requirement: without it the miner drop mines. If it's
  * missing (from RCL 2), the task places its construction site right away.
@@ -115,22 +148,30 @@ export const mineTask: TaskDefinition<MineTaskMemory> = {
             urgent: i === 0,
         });
 
-        if (ctx.home.energyCapacityAvailable >= MINER_COST) {
+        const capacity = ctx.home.energyCapacityAvailable;
+        if ((ctx.home.controller?.level ?? 0) >= MINER_RCL || capacity >= MINER_COST) {
             const distance = ctx.baseMemory.sourceDistances?.[task.sourceId] ?? DEFAULT_SOURCE_DISTANCE;
             const miners = ctx.creeps.filter(isMiner);
-            if (miners.some(c => !isRetiring(c, distance))) {
-                return [];
-            }
             const harvesters = ctx.creeps.filter(c => !isMiner(c));
-            if (miners.length === 0 && harvesters.length === 0 && ctx.home.energyAvailable < MINER_COST) {
-                return [harvester(0)];
-            }
+            const working = miners.filter(c => !isRetiring(c, distance));
+            let work = working.reduce((sum, c) => sum + (c.activeParts[WORK] ?? 0), 0);
+            const maxMiners = Math.max(1, Math.min(MAX_MINERS_PER_SOURCE, source.openSpots));
             const nobodyWorking = miners.length === 0 && harvesters.length === 0;
-            return [{
-                taskName: task.name,
-                priority: nobodyWorking ? FIRST_MINER_PRIORITY : REPLACEMENT_MINER_PRIORITY,
-                body: MINER_BODY,
-            }];
+            const requests: SpawnRequest[] = [];
+            for (let count = working.length; count < maxMiners && work < MINER_WORK_PER_SOURCE; count++) {
+                const body = minerBody(capacity, MINER_WORK_PER_SOURCE - work);
+                const planned = buildBody(body, capacity);
+                if (requests.length === 0 && nobodyWorking && ctx.home.energyAvailable < (planned ? bodyCost(planned) : Infinity)) {
+                    return [harvester(0)];
+                }
+                requests.push({
+                    taskName: task.name,
+                    priority: requests.length === 0 && nobodyWorking ? FIRST_MINER_PRIORITY : REPLACEMENT_MINER_PRIORITY - requests.length,
+                    body,
+                });
+                work += planned ? planned.filter(p => p === WORK).length : 1;
+            }
+            return requests;
         }
 
         const requests: SpawnRequest[] = [];

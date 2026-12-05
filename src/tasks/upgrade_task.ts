@@ -5,7 +5,7 @@ import { MyCreepSnapshot, Pos, StructureSnapshot } from "snapshot/types";
 import { buildBody } from "spawning/body";
 import { gatherEnergy, runWorker, upgradeController } from "./behaviors";
 import { upgradeWorkBudget } from "./economy";
-import { isRetiring } from "./mine_task";
+import { isRetiring, minersAtWork } from "./mine_task";
 import { BodyPattern, SpawnRequest, TaskContext, TaskDefinition, UpgradeTaskMemory } from "./types";
 
 export const MAX_UPGRADERS = 6;
@@ -138,7 +138,9 @@ export const upgradeTask: TaskDefinition<UpgradeTaskMemory> = {
     },
 
     decide(task, ctx) {
-        const gather = gatherEnergy({ fromStores: true, controllerContainerFirst: true });
+        const gather = gatherEnergy({
+            fromStores: true, controllerContainerFirst: true, fromDrops: true, harvest: !minersAtWork(ctx.baseTasks, ctx.home),
+        });
         const container = controllerContainer(ctx);
         const spots = upgradeSpots(ctx);
         const active = ctx.creeps.filter(c => !c.spawning);

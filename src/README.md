@@ -71,14 +71,18 @@ The empire is split into these pieces:
 
   **Mining** ([tasks/mine_task.ts](tasks/mine_task.ts)): each source has one `mine` task for its
   whole life, which adapts as the base grows:
-  - Before a miner is affordable (< 550 energy capacity): harvesters that harvest and walk the
-    energy back. Once the source's container exists (placed from RCL 2) and the base has a
-    hauler, one harvester parks on the container and keeps harvesting: when it's full, the extra
-    drops into the container under it.
-  - Once a miner is affordable: one miner on the container tile (drop mining without one). When
-    the miner is working, the task releases its harvesters, which are adopted as haulers.
-  - On collapse (nobody at the source and not enough energy for a miner): one urgent harvester
-    to recover with.
+  - At RCL 1: harvesters that harvest and walk the energy back. Once the source's container
+    exists and the base has a hauler, one harvester parks on the container and keeps harvesting:
+    when it's full, the extra drops into the container under it.
+  - From RCL 2: miners sized to the energy capacity. The full miner (5 `WORK`, from 550 capacity)
+    works a source alone. Before that, smaller miners (2 `WORK` at 300) share it, one per open
+    tile and at most 3, until they add up to 5 `WORK`. The first parks on the container tile (drop
+    mining without one). When a miner is working, the task releases its harvesters, which are
+    adopted as haulers.
+  - Once miners work the base's sources, builders, repairers and upgraders stop harvesting and take
+    the miners' energy from containers and the ground, so the source's tiles stay free for miners.
+  - On collapse (nobody at the source and not enough energy for the miner it would spawn): one
+    urgent harvester to recover with. Without miners at work, other creeps harvest again.
 
   **Remote mining** ([tasks/remote_mine_task.ts](tasks/remote_mine_task.ts)):
   - Unreserved: 3-`WORK` miners drop mine (sources give 5 energy/tick); haulers are sized from

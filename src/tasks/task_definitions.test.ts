@@ -67,6 +67,19 @@ describe('buildTask', () => {
         expect(buildTask.getSpawnRequests(task, ctx(big))).toHaveLength(3);
     });
 
+    test('stops harvesting once a miner works the base\'s source', () => {
+        const mine = { name: 'm', roomName: 'W1N1', type: 'mine' as const, sourceId: 'src' as Id<Source> };
+        const builder = () => aRoom().withConstructionSite(STRUCTURE_ROAD, 30, 30).withSource(11, 11, { id: 'src' as Id<Source> })
+            .withMyCreep('a', 10, 10, member('b', { state: WorkerState.GATHERING }));
+        const decide = (b: RoomSnapshotBuilder) => {
+            const home = b.build();
+            return buildTask.decide(task, aTaskContext(home, { creeps: home.creepsPresent.filter(c => c.memory.taskName === 'b'), baseTasks: [task, mine] }));
+        };
+        expect(decide(builder())).toContainEqual({ kind: 'harvest', creepName: 'a', targetId: 'src' });
+        const mined = builder().withMyCreep('miner', 12, 12, { ...member('m'), activeParts: { [WORK]: 2, [MOVE]: 1 } });
+        expect(decide(mined).some(i => i.kind === 'harvest')).toBe(false);
+    });
+
     test('builds when full', () => {
         const c = ctx(aRoom().withConstructionSite(STRUCTURE_ROAD, 11, 11)
             .withMyCreep('a', 10, 10, { ...member('b', { state: WorkerState.WORKING }), store: energy(50) }));
