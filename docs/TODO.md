@@ -38,6 +38,14 @@ two days after the base had spent its safe mode on three harassers.
       ([pathfinding/base_layout_utils.ts](../src/pathfinding/base_layout_utils.ts)) once they
       start being built, and plan a rampart perimeter (min-cut).
 
+## Military
+
+- [ ] **Learn each enemy's targeting order**, and rotate our creeps to counter it: a tank in front
+      if they shoot the nearest creep, healers kept back if they focus one role. Read who shot
+      whom from `Room.getEventLog()`, and keep the result per owner. Design in
+      [ATTACKS.md](ATTACKS.md) (separate TODO section). Comes after its Phase 4 (staging and
+      pullback).
+
 ## Bugs
 
 - [ ] **Intel doesn't count dismantlers as combat creeps.** `recordIntel` only counts ATTACK and
