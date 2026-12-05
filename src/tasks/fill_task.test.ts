@@ -48,6 +48,17 @@ describe('fillTask.decide', () => {
             { kind: 'transfer', creepName: 'f', targetId: 'ext', resource: RESOURCE_ENERGY });
     });
 
+    test('goes back to the extensions once they need energy, even after feeding the controller container', () => {
+        // W13S14: the filler remembered the controller container and kept feeding it while the spawn starved.
+        const ctx = fillerCtx(base()
+            .withRcl(5)
+            .withStructure(STRUCTURE_CONTAINER, 27, 25, { id: 'cc' as Id<Structure>, owner: 'none', store: energy(500, 2000) })
+            .withMyCreep('f', 26, 26, filler({ store: energy(200, 200) })));
+        const remembering = { ...ctx, creeps: ctx.creeps.map(c => ({ ...c, memory: { ...c.memory, targetId: 'cc' as Id<_HasId> } })) };
+        expect(fillTask.decide(task, remembering)).toContainEqual(
+            { kind: 'transfer', creepName: 'f', targetId: 'ext', resource: RESOURCE_ENERGY });
+    });
+
     test('tops up from storage when empty, or when nothing needs energy', () => {
         const empty = fillerCtx(base().withMyCreep('f', 21, 21, filler({ store: energy(0, 200) })));
         expect(fillTask.decide(task, empty)).toEqual(

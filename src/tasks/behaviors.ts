@@ -214,19 +214,20 @@ function hasRoom(structure: StructureSnapshot): boolean {
 const FILL_TIERS = DELIVERY_TIERS.slice(0, -1);
 
 /**
- * The structure to deliver to: the remembered target while it still has room and is in one of
- * `tiers`, else the closest one with room in the first tier that has any.
+ * The structure to deliver to, from the first tier with anything that has room: the remembered
+ * target if it's in that tier (so creeps don't flip between equally close targets), else the
+ * closest one. A remembered target in a lower tier is dropped as soon as a higher tier needs
+ * energy: keeping it starved W13S14's spawn, while its filler fed the always-draining controller
+ * container trip after trip (2026-11-30).
  */
 function deliveryTarget(creep: MyCreepSnapshot, room: RoomSnapshot, tiers: typeof DELIVERY_TIERS): StructureSnapshot | null {
-    let target = room.structures.find(s =>
-        s.id === creep.memory.targetId && hasRoom(s) && tiers.some(tier => tier(s, room))) ?? null;
     for (const tier of tiers) {
-        if (target) {
-            break;
+        const candidates = room.structures.filter(s => tier(s, room) && hasRoom(s));
+        if (candidates.length > 0) {
+            return candidates.find(s => s.id === creep.memory.targetId) ?? findClosestByRange(creep.pos, candidates);
         }
-        target = findClosestByRange(creep.pos, room.structures.filter(s => tier(s, room) && hasRoom(s)));
     }
-    return target;
+    return null;
 }
 
 /** The structure a filler should top up next (spawns and extensions, towers, controller container), if any. */

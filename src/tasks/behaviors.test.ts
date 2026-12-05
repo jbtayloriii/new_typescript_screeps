@@ -177,17 +177,31 @@ describe('deliverEnergy', () => {
         expect(step.memory).toEqual({ targetId: extension.id });
     });
 
-    test('keeps the remembered target while it has room', () => {
+    test('keeps the remembered target over a closer one in the same tier', () => {
+        const room = aRoom()
+            .withStructure(STRUCTURE_EXTENSION, 11, 11, { store: energy(0, 50) })
+            .withStructure(STRUCTURE_EXTENSION, 13, 13, { store: energy(0, 50) })
+            .build();
+        const far = room.structures[1];
+        const creep = { ...aRoom().withMyCreep('c', 10, 10).build().creepsPresent[0], memory: mem({ targetId: far.id }) };
+
+        expect(deliverEnergy(creep, room)).toEqual({
+            action: { kind: 'move', creepName: 'c', target: far.pos, range: 1 },
+            memory: undefined,
+        });
+    });
+
+    test('drops a remembered target in a lower tier once spawns or extensions need energy', () => {
         const room = aRoom()
             .withSpawn(11, 11, { energy: 100 })
             .withTower(10, 11, { energy: 0 })
             .build();
-        const tower = room.structures[1];
+        const [spawn, tower] = room.structures;
         const creep = { ...aRoom().withMyCreep('c', 10, 10).build().creepsPresent[0], memory: mem({ targetId: tower.id }) };
 
         expect(deliverEnergy(creep, room)).toEqual({
-            action: { kind: 'transfer', creepName: 'c', targetId: tower.id, resource: RESOURCE_ENERGY },
-            memory: undefined,
+            action: { kind: 'transfer', creepName: 'c', targetId: spawn.id, resource: RESOURCE_ENERGY },
+            memory: { targetId: spawn.id },
         });
     });
 
