@@ -348,6 +348,16 @@ Make `cmd.claim(room)` reliable from a room name alone. Design in [EXPANSION.md]
       watchdog (never unclaims automatically).
 - [x] Incubation: the parent base keeps sending helpers until the new base has RCL 3 and a tower.
 
+### Phase 9: Labs, minerals and boosts
+Mine minerals, react them in labs, and boost creeps, from targets that rules keep up to date.
+Design in [LABS.md](LABS.md).
+- [ ] Resources (not just energy) in snapshots; per-base and empire inventory.
+- [ ] Mineral mining: extractor, miner and hauler, with a stock cap.
+- [ ] Terminals and a balancer that moves minerals between bases.
+- [ ] Lab tender, jobs and reactions from manual targets (`cmd.labTarget`, `cmd.labs`).
+- [ ] Boosting from spawn requests, starting with home defense.
+- [ ] Automatic targets from rules, reserves sized from use, `labs` HUD panel.
+
 ### Later / optional
 - [ ] Simulation tests over multiple ticks with `screeps-server-mockup`, if unit tests miss bugs
       in how the parts fit together.
