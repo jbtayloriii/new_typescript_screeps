@@ -5,12 +5,15 @@ built and stays; its phases 2–5 become pieces of campaigns (see "How ATTACKS.m
 
 ## Goals
 
-- **Plan an attack as a chain of steps** (scout → spawn → group → attack by default), with other
-  steps added in: dismantle, starve the towers, wait, and so on.
+- **Plan an attack as a state machine** of steps (scout → group → attack by default).
+  Each step ends with an outcome (success, failed, safe mode, ...) that leads to the next step.
+  Other steps can be added: dismantle, starve the towers, wait, and so on.
 - **Give it a goal**: "destroy this room's spawns and towers", "destroy every owned structure".
   The campaign is done when the goal is met, not when the room looks empty.
 - **Check it before it starts.** A campaign is a draft until `check` passes: the plan makes sense,
   and intel says it can work. Only then can it be started.
+- **Deploy it again.** A deployment that doesn't meet the goal sends the campaign back to `ready`,
+  to be started again when you choose. It doesn't repeat on its own.
 - **Spawn from several bases** to form units faster, timed so creeps from near and far bases
   reach the meeting point together.
 - **Make it all from the console.** No flags.
@@ -27,9 +30,11 @@ built and stays; its phases 2–5 become pieces of campaigns (see "How ATTACKS.m
 | **Helper bases** | Other bases that spawn creeps for the campaign's units, to form them faster. They hand each creep over to the lead base. |
 | **Goal** | What has to be destroyed. It becomes a list of **objectives** once the room is scouted. |
 | **Objective** | One structure the goal needs gone: id, type, last known position and hits, the rampart on it, when it was last seen. |
-| **Unit** | A named group of creeps with a make-up, e.g. `main: 3 dismantlers, 1 melee, 1 healer`. Units outlive steps: a unit spawned in one step fights in later ones. |
-| **Step** | One stage of the plan, run by some of the units: scout, spawn, group, attack, dismantle, starve... Each ends with an **outcome**. |
-| **Plan** | The steps and their order. A **template** (`assault`, `siege`, `drain`) gives a default plan to start from. |
+| **Unit** | A named group of creeps with a make-up, e.g. `main: 3 dismantlers, 1 melee, 1 healer`. Spawned by the first node that uses it, and kept for later nodes. |
+| **Node** | One state of the plan: a step kind (scout, group, attack, dismantle, starve, wait) run by some of the units. It spawns any of its units that don't exist yet. It ends with an **outcome**. |
+| **Outcome** | How a node ended: `success`, `failed`, `timeout`, `safeMode`, or one of its kind's own (`stalled`). Each outcome is an edge to the next node. |
+| **Plan** | The nodes and their edges: a state machine. A **template** (`assault`, `siege`, `drain`) gives a default plan to start from. |
+| **Deployment** | One run of the plan, from `start` until the goal is met or the plan ends back at `ready`. |
 | **Breach** | The walls and ramparts to break, in order, to reach the objectives. Found by scouting. |
 | **Meeting point** | Where units gather before entering the target room: a tile in a safe room next to it. |
 
@@ -53,51 +58,111 @@ The general intel ([intel/types.ts](../src/intel/types.ts)) stays small: counts 
 `DefenseIntel`. A campaign keeps its own detailed record of its target (objectives, barriers,
 towers), because only it needs ids and positions.
 
-## The plan: steps as a graph
+## Campaign lifecycle
 
-A plan is a list of steps. Each step names the steps it comes `after`. By default that's the step
-before it, so a plain list runs in order. Steps whose units don't overlap can run at the same
-time. That is what lets the healers drain towers while the main unit is still spawning.
+```
+         check ok          start
+  draft ──────────► ready ───────► active ──goal met──► done
+    ▲                 │  ▲           │
+    └──── any edit ───┘  └───────────┘
+                         plan reaches `ready`, or cmd.campaign.abort
 
-```ts
-interface CampaignStep {
-    readonly id: string;                  // 's1', or a name: 'drain'
-    readonly kind: StepKind;              // 'scout' | 'spawn' | 'group' | 'attack' | 'dismantle' | 'starve' | 'wait'
-    readonly units: readonly string[];
-    readonly after?: readonly string[];   // default: the previous step
-    readonly params?: StepParams;         // per kind: see below
-    readonly timeout?: number;            // ticks; then the outcome is 'timeout'
-    /** Where to go on an outcome other than 'done'. Default: 'abort' the campaign. */
-    readonly on?: { readonly [outcome: string]: string | 'skip' | 'abort' };
-}
+  cmd.campaign.cancel: any state → cancelled
 ```
 
-- A step **starts** when every step in its `after` is finished: done, or skipped by an `on` rule.
-- A step **ends** with an outcome. `done` moves on. Others (`failed`, `timeout`, `stalled`, ...)
-  follow `on`: go to another step, skip ahead, or abort.
-- The **campaign is done** when its goal is met, whatever step it's in. It **fails** when its
-  steps run out without meeting the goal.
+- **draft**: being edited. `check` turns it `ready` if it passes.
+- **ready**: checked and can be deployed. Any edit sends it back to `draft`.
+- **active**: a deployment is running.
+- **done**: the goal was met. **cancelled**: given up from the console.
 
-**Strategy and tactics are separate.** The plan is strategy: what to do in which order. Moment to
-moment fighting stays inside a step: targeting, pulling back hurt creeps, retreating to the
-meeting point to heal and going back in. ATTACKS.md Phase 4 covers those. A step can report an
-outcome when its tactics give up, e.g. `attack` ends `failed` after 3 retreats with no progress.
+**Back to ready.** When a deployment ends without meeting the goal (a node's outcome leads to
+`ready`, or `abort`):
+- the plan, units, target record and meeting point are kept;
+- the deployment is added to the campaign's **history**: start and end ticks, the path through the
+  nodes with each outcome, creeps lost, energy spent, objectives destroyed, the breach progress.
+  `show` and `check` print the last one, to help decide what to change;
+- surviving creeps go back to the lead base and wait. If the campaign is started again while
+  they still have `MIN_REUSE_TTL` ticks to live (say 600), they count towards its units, so
+  less has to be spawned. Otherwise they're recycled.
 
-**Guards** apply to every step:
-- Target in safe mode: every step holds, and units go back to the meeting point, as squads do
-  today. Steps continue once it ends.
-- Goal met: done.
-- Every unit dead and no step left that spawns them: failed.
-- A time limit for the whole campaign (`maxTicks`, default about 2 creep lives).
+**Deploying again** is `cmd.campaign.start(id)` again. It runs `check` first, since intel and the
+bases may have changed. The plan doesn't decide whether to scout again; the `scout` node does:
+- with a fresh target record (seen within ATTACK_INTEL_MAX_AGE), it ends `success` at once and
+  sends no scout;
+- otherwise it scouts as usual.
+
+`check` says which it will be (`intel 300 ticks old: scout skipped` or
+`intel 4,000 ticks old: will scout again`).
+
+## The plan: a state machine
+
+A plan is a graph of **nodes**. A deployment begins at the `start` node. Each node runs a step
+kind with some units until it ends with an **outcome**. Each outcome is an edge to the node to
+run next, or to a special target. One node runs at a time (plus the waiting caused by
+`safeMode`, below); spawning overlaps the nodes before the one that needs it (see "Spawning").
+
+```ts
+interface CampaignPlan {
+    readonly start: string;
+    readonly nodes: readonly PlanNode[];
+}
+
+interface PlanNode {
+    readonly id: string;                   // 'scout', 'drain', ...
+    readonly kind: StepKind;               // 'scout' | 'group' | 'attack' | 'dismantle' | 'starve' | 'wait'
+    readonly units: readonly string[];
+    readonly params?: StepParams;          // per kind: see "Steps"
+    readonly timeout?: number;             // ticks; then the outcome is 'timeout'
+    /** Outcome → the next node. Outcomes not listed use the defaults below. */
+    readonly next?: { readonly [outcome: string]: Target };
+}
+
+/** A node id, or: `ready` (end the deployment) or `resume` (back to the interrupted node). */
+type Target = string | 'ready' | 'resume';
+```
+
+**Rules:**
+- When a node ends, the edge for its outcome fires and the next node starts.
+- **`ready`** ends the deployment. The campaign goes back to `ready`.
+- **`resume`** goes back to the node that was interrupted (see `safeMode` below) and restarts it
+  with its saved state.
+- **Goal met**, at any point: the campaign is `done`, whatever is running.
+
+**Outcomes every node can have**, and where they go by default:
+
+| Outcome | When | Default edge |
+| --- | --- | --- |
+| `success` | The step did its job (its own rule, below) | The next node in the list; `ready` if it's the last |
+| `failed` | The step can't do its job: its units are gone, or its tactics gave up (e.g. 3 retreats with no progress) | `ready` |
+| `timeout` | It ran longer than its `timeout`, including time spent spawning its units | `ready` |
+| `safeMode` | The target's safe mode came on, while the node sends units into the target | A built-in `wait` until safe mode ends (units at the meeting point), then `resume` |
+
+Kind-specific outcomes (`stalled`, `ignored`, ...) default to `ready` too. Anything can be
+overridden with `next`. For example, a `starve` that stalls can go on to the attack anyway:
+`next: { stalled: 'group' }`.
+
+A **time limit** applies to each deployment (`maxTicks`, default about 2 creep lives). Past it,
+the running node ends `timeout`.
+
+**Strategy and tactics are separate.** The state machine is strategy: what to do, and what to do
+when it goes wrong. Moment-to-moment fighting stays inside a node: targeting, pulling back hurt
+creeps, retreating to the meeting point to heal and going back in (ATTACKS.md Phase 4). A node
+only reports an outcome when its tactics give up.
 
 ### Templates
 
 ```
-assault   scout → spawn(main) → group(main) → attack(main)
-siege     scout → spawn(main) → group(main) → dismantle(main)
-drain     scout ─┬→ spawn(bait) → starve(bait) ─┬→ group(main, bait) → attack(main+bait)
-                 └→ spawn(main) ────────────────┘
+assault   scout ─success→ group(main) ─success→ attack(main)
+
+siege     scout ─success→ group(main) ─success→ dismantle(main)
+
+drain     scout ─success→ starve(bait) ─(any)→ group(main+bait) ─success→ attack(main+bait)
 ```
+
+All three use the default edges otherwise: `failed` and `timeout` go to `ready`, `safeMode` waits
+and resumes. In `drain`, every outcome of `starve` goes to `group`: a stalled, ignored or failed
+drain still leaves the attack to do. The main unit spawns while the bait drains the towers (see
+"Spawning").
 
 The template also picks unit make-ups from the scouting profile (`attackProfile`, ATTACKS.md
 Phase 1): `undefended` → mostly dismantlers and a melee guard; `static` → dismantlers plus
@@ -106,30 +171,33 @@ from the console.
 
 ## Steps
 
-Each step kind is one file with the same shape, so adding a kind means adding a file:
+Each step kind is one file with the same shape, so adding a kind means adding a file. Spawning
+isn't a step: every node spawns its missing units the same way (next section), and its step only
+starts once they exist. `group` is where units usually come from.
 
 ```ts
 interface StepDefinition<P, S> {
-    /** Problems with the step itself (missing params, units that can't do the job). */
-    verify(step, campaign, ctx): CheckResult;
+    /** Its own outcomes besides success, failed, timeout and safeMode. */
+    readonly outcomes: readonly string[];
+    /** Problems with the node itself (missing params, units that can't do the job). */
+    verify(node, campaign, ctx): CheckResult;
     /** Rough duration and risk for the dry run. */
-    estimate(step, campaign, ctx): { ticks: number; notes: string[] };
-    /** Called each tick while running: the new step state, and an outcome once it ends. */
-    advance(state: S, step, campaign, ctx): { state: S; outcome?: string };
-    /** What each unit's creeps do this tick (intents), given the step state. */
-    decide(unit, creeps, state: S, step, campaign, ctx): Intent[];
+    estimate(node, campaign, ctx): { ticks: number; notes: string[] };
+    /** Called each tick while running: the new state, and an outcome once it ends. */
+    advance(state: S, node, campaign, ctx): { state: S; outcome?: string };
+    /** What each unit's creeps do this tick (intents), given the state. */
+    decide(unit, creeps, state: S, node, campaign, ctx): Intent[];
 }
 ```
 
 | Step | Units | Does | Outcomes |
 | --- | --- | --- | --- |
-| `scout` | a scout (automatic) | Goes to the target, records objectives, barriers and towers, plans the breach and the meeting point. Optionally stays for vision. | `done` once all of that is fresh; `failed` if the room can't be reached |
-| `spawn` | the units named | Spawns their creeps across the lead and helper bases, timed to arrive together (see "Spawning from several bases"), at campaign priority (ATTACKS.md Phase 2: energy gate, forming priority, TOUGH). Creeps go straight from their spawn to the meeting point. | `done` when all have spawned; `timeout` |
-| `group` | the units named | Meets at the meeting point. Units listed together merge from here on (`main+bait`). | `done` when all are there; with `quorum`, enough of them after a wait |
-| `attack` | fighters, healers | Today's squad fighting, aimed at the objectives: creeps first, then the breach, then objectives. | `done` (goal met), `failed` (unit lost, or no progress) |
-| `dismantle` | mostly dismantlers, a guard | Dismantlers work through the breach, then the objectives by effective hits (ATTACKS.md Phase 3). The guard stays by them and kills creeps as they spawn. Healers if towers can fire. | `done`, `failed` |
-| `starve` | a few healers | Draws tower shots from the edge of the room until the towers run dry (below). | `done` (drained), `stalled` (they refill as fast as we drain), `ignored` (towers don't fire), `failed` |
-| `wait` | none | Waits N ticks, or until a tick (e.g. the end of their safe mode cooldown). | `done` |
+| `scout` | a scout (automatic) | Goes to the target, records objectives, barriers and towers, plans the breach and the meeting point. Optionally stays for vision. With a fresh target record, ends at once without a scout. | `success` once all of that is fresh; `failed` if the room can't be reached |
+| `group` | the units named | Waits for its units to spawn and gathers them at the meeting point. Units listed together merge from here on (`main+bait`). | `success` when all are there; with `quorum`, enough of them after a wait |
+| `attack` | fighters, healers | Today's squad fighting, aimed at the objectives: creeps first, then the breach, then objectives. | `success` (its objectives destroyed), `failed` |
+| `dismantle` | mostly dismantlers, a guard | Dismantlers work through the breach, then the objectives by effective hits (ATTACKS.md Phase 3). The guard stays by them and kills creeps as they spawn. Healers if towers can fire. | `success`, `failed` |
+| `starve` | a few healers | Draws tower shots from the edge of the room until the towers run dry (below). Its healers usually spawn for it. | `success` (drained), `stalled` (they refill as fast as we drain), `ignored` (towers don't fire), `failed` |
+| `wait` | the units named, or none | Waits at the meeting point for N ticks, until a tick, or until the target's safe mode ends. | `success` |
 
 ### Starve
 
@@ -143,8 +211,8 @@ shot costs the tower 10 energy, so 1,000 energy is 100 shots.
   threshold, it steps back out of the room, heals, and another steps in. With 2 or more, the
   others heal it from range while it stands in the room.
 - **Progress** comes from vision (the bait is in the room): the towers' total energy each tick.
-  - `done` once every tower is under `params.emptyBelow` (say 100) and their storage can't refill
-    them quickly (`DefenseIntel.storedEnergy`);
+  - `success` once every tower is under `params.emptyBelow` (say 100) and their storage can't
+    refill them quickly (`DefenseIntel.storedEnergy`);
   - `stalled` if total tower energy hasn't dropped over `params.window` ticks: they refill from
     storage as fast as we drain;
   - `ignored` if the towers don't fire at the bait at all. That's still worth knowing (see the
@@ -153,7 +221,37 @@ shot costs the tower 10 energy, so 1,000 energy is 100 shots.
 - **Check**: tower damage at the drain tile against the bait's healing and hits. If one healer
   can't survive a step in, `check` says so.
 
-## Spawning from several bases
+## Spawning
+
+**Every node spawns its missing units.** When a node starts, any of its units without enough
+creeps get spawned (surviving creeps from earlier nodes, or the last deployment, count). The
+node's step waits until they exist; for `group`, waiting for them *is* the step.
+
+**Spawning ahead.** Waiting until the node starts to begin spawning would waste the time of the
+nodes before it. So the planner starts spawning a unit early enough to be ready when the node
+that first needs it is expected to start, from the earlier nodes' `estimate`s. In `drain`, the
+main unit spawns during the drain:
+
+```
+plan:      scout ──► starve(bait) ─────────────► group(main+bait) ──► attack
+spawning:       bait ███
+                main            ████████████████   (ready when starve is expected to end)
+```
+
+Estimates are rough, `starve`'s especially (how fast do they refill?):
+- an earlier node ends **early**: `group` waits for the creeps still spawning;
+- it runs **late**: creeps already spawned wait at the meeting point, using up their lives. Spawning
+  ahead is capped at `MAX_SPAWN_AHEAD` ticks (say 500) before the estimated start, and once a
+  unit has started spawning, the estimate is refreshed each tick, so creeps not yet started are
+  held back.
+
+`check` and the panel show each unit's spawning: which node it's for, when it starts, and when it
+should be ready.
+
+**Bodies and priority** follow ATTACKS.md Phase 2: energy gate, forming priority, TOUGH. Creeps go
+straight from their spawn to the meeting point.
+
+### From several bases
 
 One base with one spawn takes 150 ticks per 50-part creep, plus the time to refill its
 extensions each time. A 5-creep unit can take 700+ ticks, so the first creep has used half its
@@ -244,73 +342,95 @@ ramparts during the attack.
 campaign back to `draft`. `start` refuses a campaign whose check isn't current and passing,
 unless `{ force: true }`.
 
-**The plan itself:**
-- step ids are unique, `after` and `on` point at existing steps, there are no cycles;
-- every unit a step uses is defined, and spawned by an earlier `spawn` step;
-- no unit is in two steps that can run at the same time (except `group` merging them);
-- at least one step can meet the goal (`attack` or `dismantle`, with units that can hit
-  structures);
-- the steps after a `starve` can still run if it ends `stalled` or `ignored` (an `on` rule, or
-  `skip`).
+**The state machine:**
+- node ids are unique; `start` and every edge target exist (or are `ready` / `resume`);
+- every node is reachable from `start`, and every path ends at `ready` or a node that can meet
+  the goal;
+- every outcome a node's kind can produce has an edge, explicit or default (`show` prints the
+  defaults filled in);
+- every unit a node uses is defined, and can be spawned by the bases;
+- at least one node can meet the goal (`attack` or `dismantle`, with units that can hit
+  structures).
 
 **Against intel and the bases** (warnings unless clearly impossible):
-- intel age: older than ATTACK_INTEL_MAX_AGE means the `scout` step must come first;
+- intel age: whether the `scout` node will scout again or end at once;
 - the helper bases, and what each will spawn (`allocateSpawns`), with why any base was left out;
 - each unit's bodies, their cost, and when the unit will be ready at the meeting point;
+- survivors of the last deployment that would count towards the units;
 - route length and travel time from each base; a safe meeting room on the route;
 - the target's safe mode: on now, or charges available (they can turn it on when we arrive);
-- tower damage where each step's units will stand, against their healing (ATTACKS.md Phase 3's
+- tower damage where each node's units will stand, against their healing (ATTACKS.md Phase 3's
   "can we win?");
 - breach cost: total hits against the dismantlers' power and lifetime;
-- the dry run: walk the graph with each step's `estimate`, and print a timeline. Flag steps whose
-  units would be too old by the time they start.
+- the dry run: follow the `success` edges from `start` with each node's `estimate`, place each
+  unit's spawning ahead of its first node, and print a timeline. Flag nodes whose units would be
+  too old by the time they start.
 
 ```
 > cmd.campaign.check('c1')
 c1 drain W3N3 led by W1N1: destroy spawns and towers (2 spawns, 3 towers)
+  last deployment: 2 · ended ready at t80100 (attack failed: 3 retreats) · 4 creeps lost · 1 of 5 destroyed
   plan ok
+  intel 300 ticks old: scout skipped
   bases: W1N1 (lead, 2 spawns, 150 ticks away) · W2N3 (2 spawns, 220 ticks away)
          W1N4 left out: 2,300 capacity can't build the dismantler (3,750)
-  ! towers: 2,400 energy, storage 180k: starve may stall (on stalled: skip)
+  ! towers: 2,400 energy, storage 180k: starve may stall (stalled → group)
   ✓ bait: 2 × healer (12 HEAL) from W1N1, survives the drain tile at 3 × 150 damage
-  ✓ main: 3 dismantler, 1 melee, 1 healer, 7,350 energy, 690 spawn ticks
-          W1N1: dismantler, melee, healer · W2N3: 2 × dismantler · ready at the meeting point ~420
+  ✓ main: 3 dismantler, 1 melee, 1 healer, 7,350 energy, 690 spawn ticks (1 healer left from last time)
+          W1N1: dismantler, melee · W2N3: 2 × dismantler · ready at the meeting point ~420
   ✓ breach: 2 ramparts (310k hits), ~250 ticks with 3 × 25 WORK
-  timeline: scout 0–220 · spawn bait 220–330 · starve 330–900 · spawn main 480–900
-            group 900–950 · attack 950– (main oldest TTL ~1,200 at start)
-  → ready to start: cmd.campaign.start('c1')
+  timeline: starve 0–680 (bait spawns 0–110) · group 680–730 (main spawns 260–680)
+            attack 730– (main oldest TTL ~1,200 at start)
+  → ready: cmd.campaign.start('c1')
 ```
 
 ## Console
 
 ```
 cmd.campaign.new(room, { goal?, template?, base? })   draft from a template (default assault, spawnsTowers); base = lead base
-cmd.campaign.bases(id, bases | 'auto')                 helper bases (default 'auto')
-cmd.campaign.show(id)                                  goal, objectives, units, plan, last check
+cmd.campaign.show(id)                                  goal, objectives, units, the state machine (defaults filled in), last deployment
 cmd.campaign.list(includeEnded?)
 cmd.campaign.unit(id, name, { melee?, ranged?, healer?, dismantler?, tough? })   add or change a unit
-cmd.campaign.step(id, kind, { units, after?, params?, on?, timeout?, id? })       add a step
-cmd.campaign.removeStep(id, stepId) / removeUnit(id, name)
+cmd.campaign.node(id, nodeId, kind, { units, params?, next?, timeout? })  add a node, or replace one with that id
+cmd.campaign.edge(id, nodeId, outcome, target)                           set one edge
+cmd.campaign.removeNode(id, nodeId) / removeUnit(id, name)
+cmd.campaign.startAt(id, nodeId)                       which node a deployment starts at
+cmd.campaign.bases(id, bases | 'auto')                 helper bases (default 'auto')
 cmd.campaign.meet(id, room, x, y)                      override the meeting point
-cmd.campaign.check(id)                                 verify, estimate, timeline
-cmd.campaign.start(id, { force? })
-cmd.campaign.pause(id) / resume(id) / abort(id)
+cmd.campaign.check(id)                                 verify, estimate, timeline; ready if it passes
+cmd.campaign.start(id, { force? })                     deploy (again)
+cmd.campaign.pause(id) / resume(id)
+cmd.campaign.abort(id)                                 end this deployment: back to ready
+cmd.campaign.cancel(id)                                give up on the campaign
 cmd.campaign.visuals(id, room?)                        panel in `room` (default: the lead base) + markers
 ```
 
 Example: drain the towers before a siege.
 
 ```
-cmd.campaign.new('W3N3', { template: 'siege' })                        // c1: scout, spawn, group, dismantle
+cmd.campaign.new('W3N3', { template: 'siege' })     // c1: scout → group → dismantle
 cmd.campaign.unit('c1', 'bait', { healer: 2 })
-cmd.campaign.step('c1', 'spawn',  { id: 'spawnBait', units: ['bait'], after: ['scout'] })
-cmd.campaign.step('c1', 'starve', { id: 'drain', units: ['bait'], after: ['spawnBait'], on: { stalled: 'skip', ignored: 'skip' } })
-cmd.campaign.step('c1', 'group',  { id: 'group', units: ['main', 'bait'], after: ['spawn', 'drain'] })   // replaces the template's group
+cmd.campaign.node('c1', 'drain', 'starve', { units: ['bait'],
+    next: { success: 'group', stalled: 'group', ignored: 'group', failed: 'group' } })
+cmd.campaign.edge('c1', 'scout', 'success', 'drain')
+cmd.campaign.node('c1', 'group', 'group', { units: ['main', 'bait'] })   // replaces the template's group
+cmd.campaign.show('c1')
 cmd.campaign.check('c1')
 cmd.campaign.start('c1')
 ```
 
-Adding a step with an existing id replaces it, so a template's steps can be changed in place.
+`show` prints the machine with the defaults filled in:
+
+```
+c1 W3N3 [ready] siege, led by W1N1, helpers auto · goal: spawns + towers
+  start: scout
+  scout       scout                   success → drain
+  drain       starve bait             success, stalled, ignored, failed → group     spawns bait
+  group       group main+bait         success → dismantle                           spawns main (ahead, during drain)
+  dismantle   dismantle main+bait     success → ready
+  every node: failed, timeout → ready · safeMode → wait, then resume
+```
+
 `cmd.attack(room, { size })` stays as a shortcut: a new `assault` campaign, checked and started
 in one go.
 
@@ -324,23 +444,22 @@ without vision, so markers show from the last known positions.
 **Campaign panel**, in the chosen room's HUD stack:
 
 ```
-┌ c1 drain → W3N3 · active · tick 81234 ───────┐
-│ goal: spawns + towers   3 of 5 left          │
-├ Plan ────────────────────────────────────────┤
-│ ✓ scout                                      │
-│ ✓ spawn bait          ▶ spawn main  3/5      │
-│ ▶ starve bait  towers 2,400 → 900 (‑1.2/t)   │
-│ ○ group main+bait                            │
-│ ○ attack                                     │
-├ Units ───────────────────────────────────────┤
-│ bait  healer 2/2  92%  ttl 1100              │
-│ main  dism 2/3 melee 1/1 healer 0/1  ttl 1380│
-├ Spawning (main ready ~t81650) ───────────────┤
-│ W1N1  ▶ healer 20/36    next —               │
-│ W2N3  ▶ dism 102/150    next —   ‑ on time   │
-├ Alerts ──────────────────────────────────────┤
-│ ! rampart 21,14 repaired +40k since scouting │
-└──────────────────────────────────────────────┘
+┌ c1 drain → W3N3 · active (deployment 3) · tick 81234 ┐
+│ goal: spawns + towers   3 of 5 left                  │
+├ Plan ────────────────────────────────────────────────┤
+│ ✓ scout        success                               │
+│ ▶ drain        towers 2,400 → 900 (‑1.2/t)           │
+│ ○ group        main spawning ahead 3/5               │
+│ ○ attack                                             │
+├ Units ───────────────────────────────────────────────┤
+│ bait  healer 2/2  92%  ttl 1100                      │
+│ main  dism 2/3 melee 1/1 healer 0/1  ttl 1380        │
+├ Spawning (main ready ~t81650) ───────────────────────┤
+│ W1N1  ▶ healer 20/36    next —                       │
+│ W2N3  ▶ dism 102/150    next —   on time             │
+├ Alerts ──────────────────────────────────────────────┤
+│ ! rampart 21,14 repaired +40k since scouting         │
+└──────────────────────────────────────────────────────┘
 ```
 
 **Markers**, in each room the campaign knows:
@@ -351,8 +470,8 @@ without vision, so markers show from the last known positions.
 - **Helper bases**: a line in their own HUD, if it's on: what they're spawning for the campaign
   and when the next one starts.
 - **Creeps**: unit name and role above each campaign creep (`main·D`, `bait·H`).
-- **World map** (`Game.map.visual`): each base → meeting room → target, colored by the current
-  step, with the creeps on their way.
+- **World map** (`Game.map.visual`): each base → meeting room → target, colored by the running
+  node, with the creeps on their way.
 
 ## How it runs
 
@@ -360,33 +479,38 @@ Like directives: an empire-level planner, then tasks in the bases.
 
 ```
 console ──► Memory.campaigns ──► planCampaigns (pure, empire) ──► orders per unit ──► campaign task (lead base) ──► intents
-                                   ├ advance steps, apply guards               └───► spawn-only task (helpers) ──► spawn requests
+                                   ├ advance the running node, fire its edge    └───► spawn-only task (helpers) ──► spawn requests
                                    ├ refresh objectives and the breach when the target is visible
                                    ├ allocateSpawns: each needed creep → a base and a start tick
                                    └ hand helpers' new creeps to the lead base
 ```
 
-- **`planCampaigns`** runs after intel, before the bases. It starts steps whose `after` are
-  finished, calls each running step's `advance`, applies the guards, and saves the outcomes in
-  the campaign's history (also journaled: `campaignStep`, `campaignDone`, `campaignFailed`).
+- **`planCampaigns`** runs after intel, before the bases. For each active campaign it checks the
+  goal, raises `safeMode` and `timeout` on the running node, calls its `advance`, and fires the
+  edge when it ends: starting the next node or ending the deployment. It also decides which units
+  spawn now (the running node's missing units, and units spawning ahead for later nodes). Outcomes are saved in the deployment's history and journaled (`campaignNode`,
+  `campaignDone`, `campaignReady`).
+- **Saved state**: the running node with its step state and start tick, and the interrupted node
+  a `resume` will go back to.
 - **The lead base** runs one `campaign` task per campaign it leads. It turns its share of the
-  spawn needs into spawn requests, and calls each running step's `decide` for every campaign
+  spawn needs into spawn requests, and calls each running node's `decide` for every campaign
   creep, wherever it spawned.
 - **Helper bases** run a spawn-only `campaign` task: spawn requests for the creeps assigned to
   them, once each one's start tick comes.
 - **Creeps** carry `memory.campaign` and `memory.unit`. So the planner can see which units exist
   and what state they're in. Directives can't today (ATTACKS.md Phase 1, "Simpler than planned").
-- **Memory**: campaigns are small, except the barrier list. That's kept to the barriers near the
-  breach paths and objectives (say within 5 tiles), not every wall in the room.
+- **Memory**: campaigns are small, except the barrier list and the history. Barriers are kept to
+  those near the breach paths and objectives (say within 5 tiles), not every wall in the room;
+  the history keeps the last 5 deployments.
 
 ## How ATTACKS.md fits
 
 | ATTACKS.md | In campaigns |
 | --- | --- |
-| Phase 1: intel, profile, scouting ✅ | Used by `scout`, templates and `check`. The `attackPhase` scouting is replaced by the `scout` step. |
-| Phase 2: spawn priority, waves, TOUGH | The `spawn` step and unit bodies. Waves become "spawn again" steps, or a unit's `replace` option. |
+| Phase 1: intel, profile, scouting ✅ | Used by `scout`, templates and `check`. The `attackPhase` scouting is replaced by the `scout` node, which skips itself with fresh intel. |
+| Phase 2: spawn priority, waves, TOUGH | Spawning in nodes, spawning ahead, and unit bodies. Waves become deploying again from `ready`, with survivors counted. |
 | Phase 3: composition, dismantlers | Unit make-ups from templates; the dismantler role; the `dismantle` step. |
-| Phase 4: staging, retreat, giving up | The meeting point and `group`; retreat and pullback as tactics inside steps; giving up as step outcomes and the campaign time limit. |
+| Phase 4: staging, retreat, giving up | The meeting point and `group`; retreat and pullback as tactics inside nodes; giving up as `failed` outcomes and the deployment time limit. |
 | Phase 5: boosts | A unit option (`boosts: true`), checked by `check` against the labs' stock. |
 | Targeting-order TODO | Fed by `starve` (`ignored`, who they shoot) and by fights; used by tactics. |
 
@@ -394,13 +518,16 @@ console ──► Memory.campaigns ──► planCampaigns (pure, empire) ──
 
 ## Suggested order
 
-1. **Model and console, no execution**: `Memory.campaigns`, goals, units, steps, templates,
-   `new / show / list / unit / step / check (plan checks only)`, and the campaign panel showing
-   the plan.
+1. **Model and console, no execution**: `Memory.campaigns`, the lifecycle, goals, units, nodes and
+   edges, templates, `new / show / list / unit / node / edge / check (state machine checks only)`,
+   and the campaign panel showing the plan.
 2. **Scout and breach**: the `scout` step, the campaign's target record, objectives, breach
    planning, the meeting point, and the target-room markers.
-3. **`spawn`, `group`, `attack`**: the squad's behavior moved into steps, so `assault` matches
-   today's `cmd.attack`. Then `cmd.attack` becomes the shortcut. One base at first.
+3. **`group`, `attack`, `wait`**: the squad's behavior moved into steps, spawning in nodes, the
+   state machine running (edges, `safeMode` and `resume`), and back to `ready` with history and
+   survivors. Spawning ahead comes with the dry-run estimates (step 7); until then, a node
+   spawns its units when it starts. Then `assault` matches today's `cmd.attack`, and `cmd.attack` becomes
+   the shortcut. One base at first.
 4. **Several bases**: `allocateSpawns`, arriving together, helper tasks and handoff, `bases` and
    the checks for them.
 5. **`dismantle`** and the dismantler role.
@@ -408,14 +535,28 @@ console ──► Memory.campaigns ──► planCampaigns (pure, empire) ──
 7. **Checks against intel, and the dry-run timeline.**
 8. ATTACKS.md phases 2, 4 and 5 as they're needed.
 
-## Open questions
+## Decisions
 
-1. **Graph or list?** The sketch uses a graph (`after`), so steps can run at the same time, as
-   in `drain`. A plain list is simpler but can't overlap draining with spawning.
-2. **Helpers by default?** The sketch makes `auto` the default, so every campaign uses every
-   base nearby that can afford it. The other way round, the lead base alone unless `bases` is
-   set, is gentler on the economy but slower.
-3. **Repeat until done?** Should a campaign that fails a step re-run from `spawn` (a new wave) by
-   default, or only with an `on` rule?
-4. **Is the room panel enough?** A campaign could also have a panel in the target room itself,
-   since that's where you'd be watching.
+Made on 2026-12-09:
+
+1. **The plan is a graph**, run as a state machine: each outcome of a node is an edge to the next
+   node.
+2. **Helper bases are on by default** (`bases: 'auto'`).
+3. **No automatic repeat.** A deployment that doesn't meet the goal sends the campaign back to
+   `ready`, to be started again by hand. The `scout` node decides whether to scout again from the
+   intel's age.
+4. **The panel goes in a room you choose.** A panel in the target room itself is a follow-up
+   (below).
+5. **Spawning is part of the nodes**, not a step of its own (2026-12-09). A node spawns the units
+   it's missing, and spawning ahead overlaps it with the nodes before. That keeps the templates
+   straight lines: `drain` needs no parallel branches.
+
+## Later
+
+- **Parallel branches**: an edge starting several nodes at once, and a node waiting for several
+  to end. Only for work that's really parallel: bait drawing fire on one side while dismantlers
+  breach the other, or a guard holding the meeting room during the attack. `next` would take a
+  list of targets, so saved plans don't need to change.
+- **A panel in the target room**, since that's where you'd be watching the fight.
+- **Redeploying on its own**: an option to start again from `ready` automatically, e.g. once the
+  bases have the energy back, with a limit on how many times.
