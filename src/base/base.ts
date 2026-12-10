@@ -11,6 +11,8 @@ import { activePanels } from "visuals/settings";
 import { buildPanels } from "visuals/panels";
 import { layoutHud } from "visuals/layout";
 import { renderCommands } from "visuals/render";
+import { campaignPanelsIn } from "campaigns/panel";
+import { CampaignStore } from "campaigns/store";
 import { builtStructureKeys, planLayoutForRoom, replanIfOutdated } from "./layout";
 import { layoutOverlay } from "visuals/layout_overlay";
 import { isPanel } from "visuals/types";
@@ -96,9 +98,11 @@ export class Base {
       const overlay = layoutOverlay(baseMemory.baseLayout, builtStructureKeys(room), baseMemory.layoutWarnings, baseMemory.upgradeSpots);
       renderCommands(overlay, new RoomVisual(this.roomName));
     }
-    if (panels.length > 0 && plan.report) {
-      const hud = buildPanels(plan.report, panels, { used: Game.cpu.getUsed(), bucket: Game.cpu.bucket });
-      renderCommands(layoutHud(hud), new RoomVisual(this.roomName));
+    // Campaign panels (cmd.campaign.visuals) stack under the base's own panels.
+    const campaignPanels = campaignPanelsIn(new CampaignStore(Memory).all(), this.roomName, world.tick);
+    if ((panels.length > 0 && plan.report) || campaignPanels.length > 0) {
+      const hud = panels.length > 0 && plan.report ? buildPanels(plan.report, panels, { used: Game.cpu.getUsed(), bucket: Game.cpu.bucket }) : [];
+      renderCommands(layoutHud([...hud, ...campaignPanels]), new RoomVisual(this.roomName));
     }
   }
 

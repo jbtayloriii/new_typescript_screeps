@@ -114,6 +114,8 @@ function initializeDefaults(memory: Memory): void {
     memory.intel ??= {};
     memory.directives ??= {};
     memory.nextDirectiveId ??= 0;
+    memory.campaigns ??= {};
+    memory.nextCampaignId ??= 1;
     memory.visuals ??= {};
     memory.journal ??= { pending: [] };
     memory.log ??= {

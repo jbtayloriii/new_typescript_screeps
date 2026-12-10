@@ -57,6 +57,7 @@ export const HELP = `Directives (empire-level goals):
   cmd.cancel(id)                       cancel a directive
   cmd.layout(room, 'off'?)             print a base's layout and warnings; show it in the room
   cmd.journal(count?, room?)           the last journal events (attacks, defenses, claims), default 20
+Campaigns (planned attacks): cmd.campaign.help()
 Flags: yellow = remote mine, white = scout, purple = claim (spawn on the flag), orange = loot. Remove the flag to cancel.
 
 Visuals (HUD, switches off after 200 ticks):

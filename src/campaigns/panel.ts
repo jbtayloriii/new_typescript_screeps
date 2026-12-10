@@ -1,0 +1,53 @@
+import { COLORS, Panel, Row } from "visuals/types";
+import { formatCheckSummary, formatEdges, formatGoal, formatNodeKind, formatStatus, formatUnit } from "./format";
+import { spawnPoints } from "./plan";
+import { Campaign } from "./types";
+
+/**
+ * The campaign panel (docs/CAMPAIGNS.md, "Visuals"), drawn in the HUD stack of the room chosen
+ * with `cmd.campaign.visuals`. For now it shows the plan; running nodes, units and spawning come
+ * with deployment.
+ */
+export function campaignPanel(c: Campaign, tick: number): Panel {
+    const rows: Row[] = [];
+    rows.push({ text: `goal: ${formatGoal(c.goal)} · led by ${c.leadBase}` });
+
+    rows.push({ text: 'Plan', color: COLORS.dim });
+    const spawns = spawnPoints(c.plan);
+    const idWidth = Math.max(...c.plan.nodes.map(n => n.id.length), 4) + 2;
+    const kindWidth = Math.max(...c.plan.nodes.map(n => formatNodeKind(n).length), 4) + 2;
+    for (const node of c.plan.nodes) {
+        const marker = node.id === c.plan.start ? '▸' : '○';
+        const spawned = spawns.get(node.id);
+        const spawnNote = spawned ? `  (spawns ${spawned.join(', ')})` : '';
+        rows.push({ text: `${marker} ${node.id.padEnd(idWidth)}${formatNodeKind(node).padEnd(kindWidth)}${formatEdges(c, node)}${spawnNote}` });
+    }
+
+    rows.push({ text: 'Units', color: COLORS.dim });
+    for (const [name, spec] of Object.entries(c.units)) {
+        rows.push({ text: `  ${name.padEnd(8)}${formatUnit(spec)}` });
+    }
+
+    const check = c.check;
+    const summary = formatCheckSummary(c);
+    const color = !check ? COLORS.dim : summary.startsWith('ok') ? (check.warnings.length > 0 ? COLORS.warn : COLORS.good) : COLORS.bad;
+    rows.push({ text: `check: ${summary}`, color });
+    if (check && summary.startsWith(`${check.problems.length} problem`)) {
+        rows.push(...check.problems.slice(0, 3).map(p => ({ text: `  ✗ ${p}`, color: COLORS.bad })));
+    }
+
+    const template = c.template ? ` ${c.template}` : '';
+    return { title: `${c.id}${template} → ${c.targetRoom} · ${formatStatus(c)} · tick ${tick}`, rows };
+}
+
+/** Panels for the campaigns shown in a room this tick. */
+export function campaignPanelsIn(campaigns: readonly Campaign[], roomName: RoomName, tick: number): Panel[] {
+    return campaigns
+        .filter(c => c.display && c.display.room === roomName && tick < c.display.until)
+        .map(c => campaignPanel(c, tick));
+}
+
+/** Rooms with a campaign panel on this tick. */
+export function roomsWithCampaignPanels(campaigns: readonly Campaign[], tick: number): Set<RoomName> {
+    return new Set(campaigns.filter(c => c.display && tick < c.display.until).map(c => c.display!.room));
+}

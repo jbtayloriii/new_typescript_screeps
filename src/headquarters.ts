@@ -10,6 +10,10 @@ import { getMyStructures } from "snapshot/queries";
 import { homeThreats } from "military/home_defense";
 import { Intent } from "intents/types";
 import { pruneVisuals } from "visuals/settings";
+import { CampaignStore } from "campaigns/store";
+import { campaignPanelsIn, roomsWithCampaignPanels } from "campaigns/panel";
+import { layoutHud } from "visuals/layout";
+import { renderCommands } from "visuals/render";
 import { DestroyedEvent, hostileSafeModeEvents, recordEvent, structuresLostEvents } from "journal/journal";
 import { isEnded } from "directives/types";
 
@@ -85,6 +89,7 @@ export class Headquarters {
     for (const roomName of pruneVisuals(Memory, world.tick)) {
       console.log(`Visuals off in ${roomName} (expired).`);
     }
+    new CampaignStore(Memory).prune(world.tick);
     const handoffs = new Map(changes.handoffs.map(h => [h.creepName, h.baseRoomName]));
     executeIntents([
       ...changes.intents,
@@ -100,6 +105,17 @@ export class Headquarters {
     executeIntents(rehomed.map(({ creep, baseRoomName }) =>
       ({ kind: 'setCreepMemory', creepName: creep.name, patch: { baseRoomName } })));
     tickEachBase(this.bases, (base, roomName) => base.tick(world, byBase.get(roomName) ?? []));
+    this.drawCampaignPanels(world.tick);
+  }
+
+  /** Campaign panels shown in rooms that aren't bases (bases draw theirs in their HUD). */
+  private drawCampaignPanels(tick: number): void {
+    const campaigns = new CampaignStore(Memory).all();
+    for (const roomName of roomsWithCampaignPanels(campaigns, tick)) {
+      if (!this.bases.has(roomName)) {
+        renderCommands(layoutHud(campaignPanelsIn(campaigns, roomName, tick)), new RoomVisual(roomName));
+      }
+    }
   }
 
   /** Journals hostile safe modes on our targets, and our structures lost while defending a base's own room. */

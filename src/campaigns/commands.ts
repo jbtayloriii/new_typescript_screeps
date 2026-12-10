@@ -1,0 +1,353 @@
+import { formatAttackIntel } from "directives/commands";
+import { isValidRoomName, roomLinearDistance } from "utils/room_names";
+import { VISUALS_DURATION } from "visuals/settings";
+import { formatCampaign, formatCampaignLine, formatCheck, formatNodeKind, formatUnit } from "./format";
+import { runCheck } from "./plan";
+import { isStepKind, outcomesOf, STEP_KIND_NAMES, STEP_KINDS } from "./steps";
+import { CampaignStore } from "./store";
+import { fromTemplate, isTemplateName, TEMPLATE_NAMES } from "./templates";
+import { Campaign, CampaignGoal, PlanNode, READY, RESUME, StepParams, UNIT_ROLES, UnitSpec } from "./types";
+
+/** Most creeps in one unit. */
+export const MAX_UNIT_CREEPS = 10;
+
+/** A goal as typed in the console: a kind, a goal object, or a list of structure types. */
+export type GoalInput = 'spawnsTowers' | 'allOwned' | CampaignGoal | readonly StructureConstant[];
+
+export interface NodeOptions {
+    readonly units?: readonly string[];
+    readonly params?: StepParams;
+    readonly next?: { readonly [outcome: string]: string };
+    readonly timeout?: number;
+    /** Put the node right after this one in the list (the list order decides default `success` edges). */
+    readonly after?: string;
+}
+
+export interface CampaignCommands {
+    help(): string;
+    "new"(room: RoomName, opts?: { goal?: GoalInput; template?: string; base?: RoomName }): string;
+    show(id: string): string;
+    list(includeEnded?: boolean): string;
+    unit(id: string, name: string, spec: UnitSpec): string;
+    removeUnit(id: string, name: string): string;
+    node(id: string, nodeId: string, kind: string, opts?: NodeOptions): string;
+    removeNode(id: string, nodeId: string): string;
+    edge(id: string, nodeId: string, outcome: string, target: string | null): string;
+    startAt(id: string, nodeId: string): string;
+    bases(id: string, bases: 'auto' | readonly RoomName[]): string;
+    meet(id: string, room: RoomName, x: number, y: number): string;
+    check(id: string): string;
+    cancel(id: string): string;
+    visuals(id: string, room?: RoomName | 'off'): string;
+}
+
+export const CAMPAIGN_HELP = `Campaigns (docs/CAMPAIGNS.md). Plan, check, then deploy (deploying comes later):
+  cmd.campaign.new(room, { goal?, template?, base? })   a draft from a template: ${TEMPLATE_NAMES.join(', ')} (default assault)
+        goal: 'spawnsTowers' (default), 'allOwned', { kind: 'allOwned', ramparts: true }, or ['tower', 'spawn']
+        base: the lead base (default: the closest)
+  cmd.campaign.show(id) / list(includeEnded?)
+  cmd.campaign.unit(id, name, { melee?, ranged?, healer?, dismantler?, tough? })   add or change a unit
+  cmd.campaign.removeUnit(id, name)
+  cmd.campaign.node(id, nodeId, kind, { units?, params?, next?, timeout?, after? })   add a node, or replace the one with that id
+        kinds: ${STEP_KIND_NAMES.join(', ')} · next: { outcome: nodeId | 'ready' | 'resume' }
+        after: put it after that node. Unless next says otherwise, success goes to the next node in the list
+  cmd.campaign.removeNode(id, nodeId)
+  cmd.campaign.edge(id, nodeId, outcome, target)        set one edge (null: back to the default)
+  cmd.campaign.startAt(id, nodeId)                      the node a deployment starts at
+  cmd.campaign.bases(id, ['W1N1', ...] | 'auto')        helper bases
+  cmd.campaign.meet(id, room, x, y)                     the meeting point (default: chosen when scouting)
+  cmd.campaign.check(id)                                check the plan; ready if it passes
+  cmd.campaign.cancel(id)
+  cmd.campaign.visuals(id, room? | 'off')               the campaign panel in a room (default: the lead base)`;
+
+const NAME = /^[A-Za-z][A-Za-z0-9_]*$/;
+const RESERVED = new Set([READY, RESUME]);
+
+function parseGoal(input: GoalInput | undefined): CampaignGoal | string {
+    if (input === undefined || input === 'spawnsTowers') return { kind: 'spawnsTowers' };
+    if (input === 'allOwned') return { kind: 'allOwned' };
+    if (Array.isArray(input)) {
+        return input.length > 0 && input.every(t => typeof t === 'string')
+            ? { kind: 'structures', types: [...input] }
+            : 'A goal list needs structure types, e.g. [\'tower\', \'spawn\']';
+    }
+    const goal = input as CampaignGoal;
+    if (goal && (goal.kind === 'spawnsTowers' || goal.kind === 'allOwned' || (goal.kind === 'structures' && goal.types?.length > 0))) {
+        return goal;
+    }
+    return `Unknown goal: ${JSON.stringify(input)}. Use 'spawnsTowers', 'allOwned', { kind: 'allOwned', ramparts: true } or a list of structure types.`;
+}
+
+function parseUnit(spec: UnitSpec): UnitSpec | string {
+    const unknown = Object.keys(spec ?? {}).filter(k => k !== 'tough' && !(UNIT_ROLES as readonly string[]).includes(k));
+    if (unknown.length > 0) {
+        return `Unknown roles: ${unknown.join(', ')}. Roles: ${UNIT_ROLES.join(', ')} (and tough: true).`;
+    }
+    let total = 0;
+    for (const role of UNIT_ROLES) {
+        const n = spec[role];
+        if (n !== undefined && (!Number.isInteger(n) || n < 0)) {
+            return `${role} must be a whole number: ${n}`;
+        }
+        total += n ?? 0;
+    }
+    if (total < 1 || total > MAX_UNIT_CREEPS) {
+        return `A unit has 1 to ${MAX_UNIT_CREEPS} creeps (this has ${total}).`;
+    }
+    const unit: Record<string, number | boolean> = {};
+    for (const role of UNIT_ROLES) if (spec[role]) unit[role] = spec[role]!;
+    if (spec.tough) unit.tough = true;
+    return unit as UnitSpec;
+}
+
+function parseNode(nodeId: string, kind: string, opts: NodeOptions): PlanNode | string {
+    if (!NAME.test(nodeId) || RESERVED.has(nodeId)) {
+        return `Node ids are letters, digits and _, starting with a letter, and not ready or resume: ${nodeId}`;
+    }
+    if (!isStepKind(kind)) {
+        return `Unknown kind ${kind}. Kinds: ${STEP_KIND_NAMES.join(', ')}.`;
+    }
+    const units = opts.units ?? [];
+    if (!Array.isArray(units) || !units.every(u => typeof u === 'string')) {
+        return 'units is a list of unit names, e.g. [\'main\']';
+    }
+    for (const [key, value] of Object.entries(opts.params ?? {})) {
+        if (typeof value !== 'number' && typeof value !== 'boolean') {
+            return `Parameter ${key} must be a number or true/false.`;
+        }
+    }
+    for (const [outcome, target] of Object.entries(opts.next ?? {})) {
+        if (typeof target !== 'string') {
+            return `next.${outcome} must be a node id, 'ready' or 'resume'.`;
+        }
+    }
+    if (opts.timeout !== undefined && typeof opts.timeout !== 'number') {
+        return 'timeout is a number of ticks.';
+    }
+    return {
+        id: nodeId, kind, units: [...units],
+        ...(opts.params && Object.keys(opts.params).length > 0 ? { params: { ...opts.params } } : {}),
+        ...(opts.next && Object.keys(opts.next).length > 0 ? { next: { ...opts.next } } : {}),
+        ...(opts.timeout !== undefined ? { timeout: opts.timeout } : {}),
+    };
+}
+
+/**
+ * `cmd.campaign`: makes and edits campaigns (docs/CAMPAIGNS.md, "Console"). Every edit makes the
+ * campaign a draft again, until `check` passes. Plan problems are left to `check`, so nodes and
+ * units can be added in any order; only typos in a single argument are refused straight away.
+ */
+export function createCampaignCommands(getMemory: () => Memory, getTick: () => number): CampaignCommands {
+    const store = () => new CampaignStore(getMemory());
+
+    /** Applies an edit to a campaign that can still be edited, and makes it a draft. */
+    function edit(id: string, change: (c: Campaign) => Partial<Campaign> | string, describe: string | ((c: Campaign) => string)): string {
+        const c = store().get(id);
+        if (!c) {
+            return `No campaign ${id}`;
+        }
+        if (c.status === 'active') {
+            return `${id} is deployed: abort it before editing.`;
+        }
+        if (c.status === 'done' || c.status === 'cancelled') {
+            return `${id} is ${c.status}.`;
+        }
+        const patch = change(c);
+        if (typeof patch === 'string') {
+            return patch;
+        }
+        const updated = store().update(id, { ...patch, status: 'draft', check: undefined })!;
+        const what = typeof describe === 'string' ? describe : describe(updated);
+        return `${id}: ${what}. Draft until cmd.campaign.check('${id}') passes.`;
+    }
+
+    return {
+        help: () => `${CAMPAIGN_HELP}\nStep kinds:\n${describeStepKinds().split('\n').map(l => `  ${l}`).join('\n')}`,
+
+        new(room, opts = {}) {
+            if (!isValidRoomName(room)) {
+                return `Invalid room name: ${room}`;
+            }
+            const memory = getMemory();
+            const bases = Object.keys(memory.bases_v3);
+            if (opts.base !== undefined && !memory.bases_v3[opts.base]) {
+                return `Not a base: ${opts.base}`;
+            }
+            const leadBase = opts.base ?? [...bases].sort((a, b) =>
+                roomLinearDistance(a, room) - roomLinearDistance(b, room) || a.localeCompare(b))[0];
+            if (!leadBase) {
+                return 'No bases to run a campaign from.';
+            }
+            const template = opts.template ?? 'assault';
+            if (!isTemplateName(template)) {
+                return `Unknown template ${template}. Templates: ${TEMPLATE_NAMES.join(', ')}.`;
+            }
+            const goal = parseGoal(opts.goal);
+            if (typeof goal === 'string') {
+                return goal;
+            }
+            const { plan, units, profile } = fromTemplate(template, memory.intel[room], getTick());
+            const c = store().add({ targetRoom: room, template, goal, leadBase, helpers: 'auto', units, plan }, getTick());
+            return `Created ${c.id} (target looks ${profile}; units sized to that):\n${formatCampaign(c)}`;
+        },
+
+        show(id) {
+            const c = store().get(id);
+            return c ? formatCampaign(c) : `No campaign ${id}`;
+        },
+
+        list(includeEnded = false) {
+            const shown = store().all().filter(c => includeEnded || (c.status !== 'done' && c.status !== 'cancelled'));
+            return shown.length === 0 ? 'No campaigns.' : shown.map(formatCampaignLine).join('\n');
+        },
+
+        unit(id, name, spec) {
+            if (!NAME.test(name)) {
+                return `Unit names are letters, digits and _, starting with a letter: ${name}`;
+            }
+            const unit = parseUnit(spec);
+            if (typeof unit === 'string') {
+                return unit;
+            }
+            return edit(id, c => ({ units: { ...c.units, [name]: unit } }), `unit ${name} is ${formatUnit(unit)}`);
+        },
+
+        removeUnit(id, name) {
+            return edit(id, c => {
+                if (!c.units[name]) return `${id} has no unit ${name}`;
+                const units = { ...c.units };
+                delete units[name];
+                return { units };
+            }, `removed unit ${name}`);
+        },
+
+        node(id, nodeId, kind, opts = {}) {
+            const node = parseNode(nodeId, kind, opts);
+            if (typeof node === 'string') {
+                return node;
+            }
+            let replaced = false;
+            return edit(id, c => {
+                replaced = c.plan.nodes.some(n => n.id === nodeId);
+                if (opts.after !== undefined && (opts.after === nodeId || !c.plan.nodes.some(n => n.id === opts.after))) {
+                    return `${id} has no other node ${opts.after} to put ${nodeId} after`;
+                }
+                let nodes: PlanNode[];
+                if (opts.after !== undefined) {
+                    nodes = c.plan.nodes.filter(n => n.id !== nodeId);
+                    nodes.splice(nodes.findIndex(n => n.id === opts.after) + 1, 0, node);
+                } else {
+                    nodes = replaced ? c.plan.nodes.map(n => n.id === nodeId ? node : n) : [...c.plan.nodes, node];
+                }
+                return { plan: { start: c.plan.nodes.length === 0 ? nodeId : c.plan.start, nodes } };
+            }, c => {
+                const i = c.plan.nodes.findIndex(n => n.id === nodeId);
+                const position = i === c.plan.nodes.length - 1 ? 'last' : `before ${c.plan.nodes[i + 1].id}`;
+                return `${replaced ? 'replaced' : 'added'} node ${nodeId}: ${formatNodeKind(node)}, ${position} in the list`;
+            });
+        },
+
+        removeNode(id, nodeId) {
+            return edit(id, c => {
+                if (!c.plan.nodes.some(n => n.id === nodeId)) return `${id} has no node ${nodeId}`;
+                const nodes = c.plan.nodes.filter(n => n.id !== nodeId);
+                return { plan: { start: c.plan.start === nodeId ? nodes[0]?.id ?? '' : c.plan.start, nodes } };
+            }, c => `removed node ${nodeId}${c.plan.start ? `; start is ${c.plan.start}` : ''}`);
+        },
+
+        edge(id, nodeId, outcome, target) {
+            return edit(id, c => {
+                const node = c.plan.nodes.find(n => n.id === nodeId);
+                if (!node) return `${id} has no node ${nodeId}`;
+                if (isStepKind(node.kind) && !outcomesOf(node.kind).includes(outcome)) {
+                    return `${node.kind} has no outcome '${outcome}'. Outcomes: ${outcomesOf(node.kind).join(', ')}.`;
+                }
+                if (target !== null && typeof target !== 'string') {
+                    return 'The target is a node id, \'ready\', \'resume\' or null.';
+                }
+                const next = { ...node.next };
+                if (target === null) delete next[outcome]; else next[outcome] = target;
+                const updated: PlanNode = { ...node, next };
+                if (Object.keys(next).length === 0) delete (updated as { next?: unknown }).next;
+                return { plan: { ...c.plan, nodes: c.plan.nodes.map(n => n === node ? updated : n) } };
+            }, target === null ? `${nodeId} ${outcome} is back to its default` : `${nodeId} ${outcome} → ${target}`);
+        },
+
+        startAt(id, nodeId) {
+            return edit(id, c => c.plan.nodes.some(n => n.id === nodeId)
+                ? { plan: { ...c.plan, start: nodeId } }
+                : `${id} has no node ${nodeId}`, `starts at ${nodeId}`);
+        },
+
+        bases(id, bases) {
+            const memory = getMemory();
+            if (bases !== 'auto') {
+                if (!Array.isArray(bases)) return 'Give a list of base rooms, or \'auto\'.';
+                const unknown = bases.filter(b => !memory.bases_v3[b]);
+                if (unknown.length > 0) return `Not bases: ${unknown.join(', ')}`;
+            }
+            return edit(id, c => ({ helpers: bases === 'auto' ? 'auto' : bases.filter(b => b !== c.leadBase) }),
+                c => `helpers ${c.helpers === 'auto' ? 'auto' : c.helpers.join(', ') || 'none'}`);
+        },
+
+        meet(id, room, x, y) {
+            if (!isValidRoomName(room)) {
+                return `Invalid room name: ${room}`;
+            }
+            if (![x, y].every(v => Number.isInteger(v) && v >= 1 && v <= 48)) {
+                return `The meeting point must be within 1-48: (${x}, ${y})`;
+            }
+            return edit(id, () => ({ meetingPoint: { x, y, roomName: room } }), `meeting point ${room} ${x},${y}`);
+        },
+
+        check(id) {
+            const c = store().get(id);
+            if (!c) {
+                return `No campaign ${id}`;
+            }
+            if (c.status === 'done' || c.status === 'cancelled') {
+                return `${id} is ${c.status}.`;
+            }
+            const check = runCheck(c, getTick());
+            const status = c.status === 'active' ? 'active' : check.problems.length === 0 ? 'ready' : 'draft';
+            const updated = store().update(id, { check, status })!;
+            const memory = getMemory();
+            return formatCheck(updated, formatAttackIntel(memory.intel[c.targetRoom], getTick()));
+        },
+
+        cancel(id) {
+            const c = store().get(id);
+            if (!c) {
+                return `No campaign ${id}`;
+            }
+            if (c.status === 'done' || c.status === 'cancelled') {
+                return `${id} is already ${c.status}.`;
+            }
+            store().update(id, { status: 'cancelled', endedAt: getTick(), display: undefined });
+            return `Cancelled ${id}.`;
+        },
+
+        visuals(id, room) {
+            const c = store().get(id);
+            if (!c) {
+                return `No campaign ${id}`;
+            }
+            const on = c.display !== undefined && getTick() < c.display.until;
+            if (room === 'off' || (room === undefined && on)) {
+                store().update(id, { display: undefined });
+                return `Campaign panel for ${id} off.`;
+            }
+            const where = room ?? c.leadBase;
+            if (!isValidRoomName(where)) {
+                return `Invalid room name: ${where}`;
+            }
+            store().update(id, { display: { room: where, until: getTick() + VISUALS_DURATION } });
+            return `Campaign panel for ${id} on in ${where} for ${VISUALS_DURATION} ticks.`;
+        },
+    };
+}
+
+/** Kinds and what they do, for the help text and errors. */
+export function describeStepKinds(): string {
+    return STEP_KIND_NAMES.map(k => `${k}: ${STEP_KINDS[k].description}`).join('\n');
+}

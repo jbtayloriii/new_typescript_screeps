@@ -1,7 +1,8 @@
 # Campaigns — design sketch
 
-Status: sketch, not started. A rethink of attacks: [ATTACKS.md](ATTACKS.md) Phase 1 (intel) is
-built and stays; its phases 2–5 become pieces of campaigns (see "How ATTACKS.md fits").
+Status: step 1 of "Suggested order" built on 2026-12-09 (campaigns can be planned, checked and
+shown, not deployed); the rest is design. A rethink of attacks: [ATTACKS.md](ATTACKS.md) Phase 1
+(intel) is built and stays; its phases 2–5 become pieces of campaigns (see "How ATTACKS.md fits").
 
 ## Goals
 
@@ -347,7 +348,9 @@ unless `{ force: true }`.
 - every node is reachable from `start`, and every path ends at `ready` or a node that can meet
   the goal;
 - every outcome a node's kind can produce has an edge, explicit or default (`show` prints the
-  defaults filled in);
+  defaults filled in), and `next` names no outcome the kind doesn't have (catches typos);
+- an `attack` or `dismantle` node whose `success` goes on to another node only because that node
+  is next in the list gets a warning: appending a node after the last one does that silently;
 - every unit a node uses is defined, and can be spawned by the bases;
 - at least one node can meet the goal (`attack` or `dismantle`, with units that can hit
   structures).
@@ -391,7 +394,8 @@ cmd.campaign.new(room, { goal?, template?, base? })   draft from a template (def
 cmd.campaign.show(id)                                  goal, objectives, units, the state machine (defaults filled in), last deployment
 cmd.campaign.list(includeEnded?)
 cmd.campaign.unit(id, name, { melee?, ranged?, healer?, dismantler?, tough? })   add or change a unit
-cmd.campaign.node(id, nodeId, kind, { units, params?, next?, timeout? })  add a node, or replace one with that id
+cmd.campaign.node(id, nodeId, kind, { units, params?, next?, timeout?, after? })  add a node, or replace one with that id;
+                                                       after: put it after that node in the list
 cmd.campaign.edge(id, nodeId, outcome, target)                           set one edge
 cmd.campaign.removeNode(id, nodeId) / removeUnit(id, name)
 cmd.campaign.startAt(id, nodeId)                       which node a deployment starts at
@@ -410,9 +414,8 @@ Example: drain the towers before a siege.
 ```
 cmd.campaign.new('W3N3', { template: 'siege' })     // c1: scout → group → dismantle
 cmd.campaign.unit('c1', 'bait', { healer: 2 })
-cmd.campaign.node('c1', 'drain', 'starve', { units: ['bait'],
-    next: { success: 'group', stalled: 'group', ignored: 'group', failed: 'group' } })
-cmd.campaign.edge('c1', 'scout', 'success', 'drain')
+cmd.campaign.node('c1', 'drain', 'starve', { units: ['bait'], after: 'scout',  // scout's success now goes to drain,
+    next: { stalled: 'group', ignored: 'group', failed: 'group' } })            // and drain's to group, by list order
 cmd.campaign.node('c1', 'group', 'group', { units: ['main', 'bait'] })   // replaces the template's group
 cmd.campaign.show('c1')
 cmd.campaign.check('c1')
@@ -518,9 +521,16 @@ console ──► Memory.campaigns ──► planCampaigns (pure, empire) ──
 
 ## Suggested order
 
-1. **Model and console, no execution**: `Memory.campaigns`, the lifecycle, goals, units, nodes and
-   edges, templates, `new / show / list / unit / node / edge / check (state machine checks only)`,
-   and the campaign panel showing the plan.
+1. ✅ **Model and console, no execution** (2026-12-09, [campaigns/](../src/campaigns/)):
+   `Memory.campaigns`, the lifecycle up to `ready`, goals, units, nodes and edges, templates
+   (units sized from `attackProfile`), `new / show / list / unit / removeUnit / node / removeNode
+   / edge / startAt / bases / meet / check (state machine checks only) / cancel / visuals`, and
+   the campaign panel showing the plan (in the chosen room's HUD stack, or alone in a room that
+   isn't a base). Not yet: `start`, `pause`, `resume`, `abort` (step 3).
+   **Simpler than planned:** the step kinds' metadata (outcomes, units, parameters) lives in one
+   file, [campaigns/steps.ts](../src/campaigns/steps.ts); each kind gets its own file once it has
+   `advance` and `decide`. **Added:** `node(..., { after })`, since the list order decides default
+   `success` edges, and the fall-through warning above.
 2. **Scout and breach**: the `scout` step, the campaign's target record, objectives, breach
    planning, the meeting point, and the target-room markers.
 3. **`group`, `attack`, `wait`**: the squad's behavior moved into steps, spawning in nodes, the

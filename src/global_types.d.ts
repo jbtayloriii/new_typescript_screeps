@@ -3,6 +3,7 @@ import { RoomIntel } from "intel/types";
 import { Directive } from "directives/types";
 import { VisualSettings } from "visuals/types";
 import { JournalMemory } from "journal/types";
+import { Campaign } from "campaigns/types";
 
 /** A string that is of type "x_y", e.g. "33_4" */
 type CoordinateString = string;
@@ -38,6 +39,10 @@ declare global {
     directives: { [id: string]: Directive };
     // Counter for directive ids
     nextDirectiveId: number;
+    // Attack campaigns by id (e.g. "c1"). See campaigns/types.ts and docs/CAMPAIGNS.md.
+    campaigns: { [id: string]: Campaign };
+    // Counter for campaign ids
+    nextCampaignId: number;
     // Rooms with the HUD on (see visuals/ and docs/VISUALS.md)
     visuals: { [roomName: string]: VisualSettings };
     // Major events waiting to be written to the journal segment (see journal/)

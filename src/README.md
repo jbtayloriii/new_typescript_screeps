@@ -189,6 +189,16 @@ The empire is split into these pieces:
   - While the claim room has hostile combat creeps (or an Invader core), nothing new is
     spawned for it and its creeps wait in the home room.
 
+- **Campaigns** ([campaigns/](campaigns/), design in [docs/CAMPAIGNS.md](../docs/CAMPAIGNS.md)):
+  planned attacks with a goal (spawns and towers, all owned structures, or chosen types), made
+  from the console (`cmd.campaign.help()`). A plan is a state machine of nodes (scout, group,
+  attack, dismantle, starve, wait); each outcome is an edge to the next node, with defaults
+  (`success` → the next node in the list, anything else → `ready`, `safeMode` → wait then
+  resume). Templates `assault`, `siege` and `drain` size their units from the target's
+  `attackProfile`. `check` verifies the plan and makes a draft `ready`; any edit makes it a
+  draft again. `cmd.campaign.visuals` shows a panel of the plan. Campaigns can't be deployed
+  yet; `cmd.attack` still runs squads.
+
 - **Military** ([military/](military/)): attack, defend and escort directives each run a `squad`
   task ([military/squad_task.ts](military/squad_task.ts)).
   - **Composition** (`squadComposition`): attack squads are one healer per 3 members, the rest

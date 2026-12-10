@@ -7,6 +7,7 @@ import { removeDeadCreepMemory } from "memory/creep_memory";
 import { createWorldSnapshot } from "snapshot/world";
 import { createCommands } from "directives/commands";
 import { createVisualsCommand } from "visuals/commands";
+import { createCampaignCommands } from "campaigns/commands";
 import { builtStructureKeys } from "base/layout";
 import { flushJournal, readJournal } from "journal/journal";
 
@@ -25,6 +26,7 @@ const globalHq = Headquarters.initialize();
     () => globalHq.planInput(createWorldSnapshot()),
     () => readJournal(Memory, RawMemory)),
   visuals: createVisualsCommand(() => Memory, () => Game.time),
+  campaign: createCampaignCommands(() => Memory, () => Game.time),
 };
 
 export const loop = ErrorMapper.wrapLoop(() => {
