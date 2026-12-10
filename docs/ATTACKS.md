@@ -1,6 +1,8 @@
 # Attack squads v2 — design
 
-Status: design, not started. Builds on the phase 5 squads ([ROADMAP.md](ROADMAP.md), `military/`)
+Status: Phase 1 (intel) done on 2026-12-05; phases 2–5 are design, not started. Attacks are being
+rethought as campaigns ([CAMPAIGNS.md](CAMPAIGNS.md)), where phases 2–5 become parts of steps
+and units. Builds on the phase 5 squads ([ROADMAP.md](ROADMAP.md), `military/`)
 and, for boosts, on [LABS.md](LABS.md).
 
 ## Goals
@@ -93,47 +95,64 @@ What the code does now, and where it falls short. File references are to `src/`.
 
 Five phases, in order. Learning the enemy's targeting is separate (see the last section).
 
-### Phase 1: Intel
+### Phase 1: Intel ✅
 
 Everything after this reads it: the energy gate and formation estimate size the squad from it,
 the composition and win estimate come from it, and staging picks a room by it.
 
-**Re-scout before forming.** The attack directive gets phases, like claims
-(`directives/claim_phases.ts`): `scouting` → `forming` → `engaging` → done or failed. If the
-target's intel is older than `ATTACK_INTEL_MAX_AGE` (say 1,500 ticks), send a scout first and
-form only after it reports.
+Done on 2026-12-05:
 
-**More intel** (`RoomIntel.defense`, only in rooms owned by another player):
+- [x] **Re-scout before forming** (`attackPhasePatch` in
+      [directives/planning.ts](../src/directives/planning.ts)). An active attack gets
+      `attackPhase: 'scouting'` while the target's intel is missing or older than
+      `ATTACK_INTEL_MAX_AGE` (1,500 ticks), and `'ready'` once it's fresh. While scouting, the
+      squad task sends a `[MOVE]` scout at the attack's priority, which stays in the room so its
+      vision keeps the intel fresh, and spawns no members. A squad that has already started
+      forming carries on rather than leave its members waiting.
+- [x] **Defense intel** (`RoomIntel.defense`, `recordDefense` in
+      [intel/record_intel.ts](../src/intel/record_intel.ts)), only in rooms another player owns:
 
-```ts
-interface DefenseIntel {
-    readonly towers: readonly { readonly x: number; readonly y: number; readonly energy: number }[];
-    readonly spawns: number;
-    /** Ramparts: count and the hits of the weakest one over a spawn or tower. */
-    readonly ramparts: { readonly count: number; readonly minKeyHits: number };
-    /** Most of each part seen on hostile creeps at once (ThreatParts, WORK included). */
-    readonly threat: ThreatParts;
-    /** Energy in their storage and terminal: whether they can keep the towers full. */
-    readonly storedEnergy: number;
-}
-```
+      ```ts
+      interface DefenseIntel {
+          readonly towers: readonly { readonly x: number; readonly y: number; readonly energy: number }[];
+          readonly spawns: number;
+          /** minKeyHits: the weakest rampart over a spawn or tower, 0 if one has none, missing if there are none. */
+          readonly ramparts: { readonly count: number; readonly minKeyHits?: number };
+          /** Fighters', dismantlers' and healers' parts: the most seen at once. */
+          readonly threat: ThreatParts;
+          /** Energy in their storage and terminal. */
+          readonly storedEnergy: number;
+      }
+      ```
 
-Also fix the intel bug in TODO.md: count WORK-only creeps as combat creeps.
+      The threat is remembered for `DEFENSE_THREAT_MEMORY` (1,500) ticks after hostiles were
+      last seen, so a scout that arrives between their waves doesn't report the room as empty.
+- [x] **Dismantlers count as combat creeps** (`isCombatHostile`): WORK without CARRY, outside
+      rooms their owner owns or reserves (where they're its miners). This fixes the TODO.md bug.
+      It affects everything that reads `hostileCombatCreeps` or `hostilesLastSeen`: remotes pause,
+      loot waits, and a remote `defend` doesn't end while a dismantler is there.
+- [x] **Enemy profile** (`attackProfile` in
+      [military/attack_profile.ts](../src/military/attack_profile.ts)):
 
-**Enemy profile.** A pure `attackProfile(intel)` that sorts a target into:
+      | Profile | What the scouts saw |
+      | --- | --- |
+      | `undefended` | No towers with energy, no fighters |
+      | `static` | Towers with energy, no fighters |
+      | `defended` | Fighters (attack or ranged attack parts), seen or remembered in the threat |
+      | `unknown` | Intel too old or missing |
 
-| Profile | What the scouts saw |
-| --- | --- |
-| `undefended` | No towers with energy, no combat creeps |
-| `static` | Towers with energy, no combat creeps |
-| `defended` | Combat creeps |
-| `unknown` | Intel too old or missing |
+      Healers and dismantlers alone don't make a room `defended`: they can't hurt a squad.
+- [x] **`cmd.list`** shows each attack's phase, and a line under it with the profile, the
+      intel's age and the defenses (`formatAttackIntel` in
+      [directives/commands.ts](../src/directives/commands.ts)), e.g.
+      `target: static, intel 100 ticks old · towers 1/2 armed (800 energy) · spawns 1 · ramparts
+      12, weakest over a spawn/tower 300k · creep parts 0 attack, 0 ranged, 0 work, 0 heal ·
+      stored 125k`.
+- [x] Tests for all of the above.
 
-Show the profile and the defense intel in `cmd.list` for attack directives, so it can be checked
-against the room before anything uses it.
-
-**Tests.** `recordIntel` with towers, ramparts and dismantlers; the profile for each case; the
-re-scout rule.
+**Simpler than planned:** the phases are `scouting` and `ready`, not `scouting` → `forming` →
+`engaging`. The planner can't see the squad's state, and nothing reads the difference yet.
+Phase 2 splits `ready` when its lifecycle needs it. `failed` comes with Phase 4.
 
 ### Phase 2: Squad lifecycle, spawn priority and TOUGH
 
