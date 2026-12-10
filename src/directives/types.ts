@@ -56,6 +56,11 @@ export interface Directive {
      * during this defense. The squad's make-up counters it (see `military/home_defense.ts`).
      */
     readonly threat?: ThreatParts;
+    /**
+     * Attacks: `scouting` while the target's intel is too old to plan from (a scout goes first,
+     * and the squad doesn't start), else `ready`. See `military/attack_profile.ts`.
+     */
+    readonly attackPhase?: AttackPhase;
 
     // Claims (see docs/EXPANSION.md and directives/claim_phases.ts):
     /** Where the claim is: scouting → evaluating → claiming → building → incubating. Missing means scouting. */
@@ -79,6 +84,8 @@ export interface Directive {
     /** Tick the claim was reported stalled (cleared when progress resumes). */
     readonly stalledAt?: number;
 }
+
+export type AttackPhase = 'scouting' | 'ready';
 
 export type ClaimPhase = 'scouting' | 'evaluating' | 'claiming' | 'building' | 'incubating';
 

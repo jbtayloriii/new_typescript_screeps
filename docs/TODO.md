@@ -48,10 +48,10 @@ two days after the base had spent its safe mode on three harassers.
 
 ## Bugs
 
-- [ ] **Intel doesn't count dismantlers as combat creeps.** `recordIntel` only counts ATTACK and
-      RANGED_ATTACK creeps, so WORK-only dismantlers (what took W23S31) don't set
-      `hostilesLastSeen` or block a room as a remote, and a remote `defend` can end while they're
-      still there. Home defense reads the live room instead, so it isn't affected.
+- [x] **Intel doesn't count dismantlers as combat creeps.** `recordIntel` now counts WORK
+      creeps without CARRY as combat creeps outside rooms their owner owns or reserves
+      (`isCombatHostile` in [intel/record_intel.ts](../src/intel/record_intel.ts)). There, they're
+      the owner's miners.
 - [x] **`myUsername` is lost with the spawn.** It now comes from an owned controller first
       ([snapshot/world.ts](../src/snapshot/world.ts)), then a spawn.
 - [ ] **A source can be walled in by stamps.** In E22S15, with the spawn at 30,30, the planner

@@ -9,6 +9,8 @@ import { summarizeLayout } from "visuals/layout_overlay";
 import { VISUALS_DURATION } from "visuals/settings";
 import { JournalEvent } from "journal/types";
 import { formatEvent } from "journal/journal";
+import { RoomIntel } from "intel/types";
+import { armedTowers, attackProfile } from "military/attack_profile";
 
 /**
  * Console commands, installed as the global `cmd` (see main.ts). Each returns a message for the
@@ -47,7 +49,8 @@ export const HELP = `Directives (empire-level goals):
   cmd.evaluate(room, { base?, x?, y? })   dry run of a claim: spawn tile, distances, checks
   cmd.loot(room, { base? })            carry a room's loose energy home (containers, ruins, tombstones,
                                        drops); waits while it's defended. Attacks loot automatically.
-  cmd.attack(room, { base?, size? })   send a squad to clear a room (default 4 creeps)
+  cmd.attack(room, { base?, size? })   send a squad to clear a room (default 4 creeps); scouts it first
+                                       if intel is over 1500 ticks old. cmd.list shows what intel says
   cmd.defend(room, { base?, size? })   send a squad to keep a room clear (default 2)
   cmd.escort(id, { size? })            guard another directive's creeps (e.g. a claim)
   cmd.list(includeEnded?)              list directives
@@ -66,6 +69,7 @@ export function formatDirective(d: Directive): string {
     if (d.baseRoomName) parts.push(`from ${d.baseRoomName}`);
     parts.push(`(${d.source}${d.flagName ? ` flag ${d.flagName}` : ''})`);
     if (d.phase && !isEnded(d)) parts.push(d.phase);
+    if (d.attackPhase && !isEnded(d)) parts.push(d.attackPhase);
     if (d.type === 'claim' && d.spawnPos) {
         const built = d.spawnProgress !== undefined ? ` ${Math.floor(100 * d.spawnProgress / CONSTRUCTION_COST[STRUCTURE_SPAWN])}%` : '';
         parts.push(`spawn ${d.spawnPos.x},${d.spawnPos.y}${built}`);
@@ -75,6 +79,39 @@ export function formatDirective(d: Directive): string {
     if (d.escortedId) parts.push(`escorting ${d.escortedId}`);
     if (d.reason) parts.push(`- ${d.reason}`);
     return parts.join(' ');
+}
+
+/** 1234 → "1.2k", 3000000 → "3M": short enough for one console line. */
+function shortNumber(n: number): string {
+    if (n >= 1e6) return `${+(n / 1e6).toFixed(1)}M`;
+    if (n >= 1e3) return `${+(n / 1e3).toFixed(1)}k`;
+    return `${n}`;
+}
+
+/**
+ * What an attack directive's target looks like from intel (see `military/attack_profile.ts`), as
+ * one line under it in `cmd.list`, so it can be checked against the room.
+ */
+export function formatAttackIntel(intel: RoomIntel | undefined, tick: number): string {
+    const profile = attackProfile(intel, tick);
+    if (!intel) {
+        return `target: ${profile}, no intel`;
+    }
+    const parts = [`target: ${profile}, intel ${tick - intel.lastSeen} ticks old`];
+    const d = intel.defense;
+    if (d) {
+        const energy = d.towers.reduce((sum, t) => sum + t.energy, 0);
+        parts.push(`towers ${armedTowers(intel)}/${d.towers.length} armed (${shortNumber(energy)} energy)`);
+        parts.push(`spawns ${d.spawns}`);
+        const key = d.ramparts.minKeyHits === undefined ? '' : `, weakest over a spawn/tower ${shortNumber(d.ramparts.minKeyHits)}`;
+        parts.push(`ramparts ${d.ramparts.count}${key}`);
+        const t = d.threat;
+        parts.push(`creep parts ${t.attack} attack, ${t.ranged} ranged, ${t.work} work, ${t.heal} heal`);
+        parts.push(`stored ${shortNumber(d.storedEnergy)}`);
+    } else {
+        parts.push(`combat creeps ${intel.hostileCombatCreeps}`, `towers ${armedTowers(intel)}`, `structures ${intel.hostileStructures ?? 0}`);
+    }
+    return parts.join(' · ');
 }
 
 /** A claim evaluation as console lines (see `cmd.evaluate`). */
@@ -138,7 +175,11 @@ export function createCommands(
 
         list(includeEnded = false) {
             const shown = store().all().filter(d => includeEnded || !isEnded(d));
-            return shown.length === 0 ? 'No directives.' : shown.map(formatDirective).join('\n');
+            const intel = getMemory().intel ?? {};
+            const line = (d: Directive) => d.type === 'attack' && !isEnded(d)
+                ? `${formatDirective(d)}\n    ${formatAttackIntel(intel[d.targetRoom], getTick())}`
+                : formatDirective(d);
+            return shown.length === 0 ? 'No directives.' : shown.map(line).join('\n');
         },
 
         cancel(id: string) {

@@ -113,7 +113,11 @@ The empire is split into these pieces:
 
 - **Room intel** ([intel/](intel/)): `Headquarters` records every visible room into
   `Memory.intel` at most every 25 ticks (sources, controller owner/reservation, keeper lairs,
-  hostiles and when they were last seen), so decisions can use rooms without vision.
+  hostiles and when they were last seen), so decisions can use rooms without vision. Combat
+  hostiles (`isCombatHostile`) are fighters, plus dismantlers (WORK without CARRY) outside their
+  owner's rooms. Rooms another player owns also get `defense`: towers and their energy, spawns,
+  ramparts (and the weakest one over a spawn or tower), the creeps' combat parts, and stored
+  energy.
 
 - **Defense** ([defense/](defense/)): towers attack healers first, then attackers; heal my damaged
   creeps; and, keeping 500 energy in reserve, repair damaged structures and then the weakest
@@ -193,6 +197,11 @@ The empire is split into these pieces:
   - **Spawning**: members spawn at the mission's priority (attack 20, escort 45, defend 70) until
     the first one exists; the rest of a forming squad then spawns at 88, above builders,
     repairers, upgraders and remotes but below miners and haulers.
+  - **Scouting** ([military/attack_profile.ts](military/attack_profile.ts)): while an attack
+    target's intel is missing or over 1500 ticks old, the directive is `scouting`: the squad
+    sends a `[MOVE]` scout (which stays in the room) and spawns no members until the intel is
+    fresh. `cmd.list` shows each attack's target profile (`undefended`, `static`, `defended`,
+    `unknown`) and its defense intel under it.
   - **Movement**: members gather at the rally point next to the home spawn until the squad is
     complete, then move out together. If it's still incomplete 500 ticks after a member spawned,
     it moves out with what it has (at least half the squad) and the rest follow. The leader (fighters before healers) heads for the

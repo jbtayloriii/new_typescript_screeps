@@ -5,6 +5,7 @@ import { aRoom } from 'testing/builders/room_snapshot_builder';
 import { worldOf, WorldOptions } from 'testing/builders/world';
 import { RoomIntel } from 'intel/types';
 import { HOME_DEFENSE_CANCEL_COOLDOWN } from 'military/home_defense';
+import { ATTACK_INTEL_MAX_AGE, ATTACK_SCOUTING_REASON } from 'military/attack_profile';
 
 const base = (roomName: string, overrides: Partial<BaseSummary> = {}): BaseSummary =>
     ({ roomName, energyCapacity: 800, staticMining: false, rcl: 3, storageEnergy: 0, underAttack: false, ...overrides });
@@ -325,7 +326,7 @@ describe('planDirectives: home defense against players', () => {
 });
 
 describe('planDirectives: target in safe mode', () => {
-    const attack = (reason?: string) => directive({ id: 'd1', type: 'attack', targetRoom: 'W2N1', status: 'active', baseRoomName: 'W1N1', reason });
+    const attack = (reason?: string) => directive({ id: 'd1', type: 'attack', targetRoom: 'W2N1', status: 'active', baseRoomName: 'W1N1', reason, attackPhase: 'ready' });
     const safeModed = (safeModeEnd: number) => ({ W2N1: intel({ lastSeen: 50, hostileStructures: 3, controller: { x: 5, y: 5, level: 2, owner: 'them', safeModeEnd } }) });
 
     test('an active attack is marked on hold, with one alert when the hold starts', () => {
@@ -345,5 +346,42 @@ describe('planDirectives: target in safe mode', () => {
 
     test('other reasons are left alone', () => {
         expect(planDirectives(input({ directives: [attack('something else')], intel: safeModed(90) })).update).toEqual([]);
+    });
+});
+
+describe('planDirectives: attacks scout first', () => {
+    // The world's tick is 100.
+    const attack = (overrides: Partial<Directive> = {}) =>
+        directive({ id: 'd1', type: 'attack', targetRoom: 'W2N1', status: 'active', baseRoomName: 'W1N1', ...overrides });
+    const seenAt = (lastSeen: number) => ({ W2N1: intel({ lastSeen, hostileStructures: 3 }) });
+    const updates = (overrides: Partial<DirectivePlanInput>) => planDirectives(input(overrides)).update;
+
+    test('with no intel, the attack scouts', () => {
+        expect(updates({ directives: [attack()] }))
+            .toEqual([{ id: 'd1', patch: { attackPhase: 'scouting', reason: `${ATTACK_SCOUTING_REASON} (no intel)` } }]);
+    });
+
+    test('with intel older than ATTACK_INTEL_MAX_AGE, the attack scouts', () => {
+        const world = worldOf([aRoom('W1N1').withTick(5000).build()]);
+        expect(updates({ world, directives: [attack({ attackPhase: 'ready' })], intel: seenAt(5000 - ATTACK_INTEL_MAX_AGE - 1) }))
+            .toEqual([{ id: 'd1', patch: { attackPhase: 'scouting', reason: `${ATTACK_SCOUTING_REASON} (intel older than ${ATTACK_INTEL_MAX_AGE} ticks)` } }]);
+        expect(updates({ world, directives: [attack({ attackPhase: 'ready' })], intel: seenAt(5000 - ATTACK_INTEL_MAX_AGE) })).toEqual([]);
+    });
+
+    test('once the intel is fresh, the attack is ready and the scouting reason is cleared', () => {
+        const scouting = attack({ attackPhase: 'scouting', reason: `${ATTACK_SCOUTING_REASON} (no intel)` });
+        expect(updates({ directives: [scouting], intel: seenAt(90) })).toEqual([{ id: 'd1', patch: { attackPhase: 'ready', reason: undefined } }]);
+        // Another reason (here the safe mode hold) is left alone.
+        const held = attack({ attackPhase: 'scouting', reason: 'something else' });
+        expect(updates({ directives: [held], intel: seenAt(90) })).toEqual([{ id: 'd1', patch: { attackPhase: 'ready' } }]);
+    });
+
+    test('an attack assigned this tick gets its phase straight away; pending ones wait', () => {
+        expect(updates({ directives: [attack({ status: 'pending', baseRoomName: undefined })], intel: seenAt(90) })).toEqual([
+            { id: 'd1', patch: { status: 'active', baseRoomName: 'W1N1', reason: undefined } },
+            { id: 'd1', patch: { attackPhase: 'ready' } },
+        ]);
+        expect(updates({ directives: [attack({ status: 'pending', baseRoomName: undefined })], bases: [], intel: seenAt(90) }))
+            .toEqual([{ id: 'd1', patch: { reason: expect.stringContaining('no base') } }]);
     });
 });

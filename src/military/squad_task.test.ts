@@ -294,3 +294,37 @@ describe('squad journal events', () => {
         expect(recorded(intents).some(e => e.kind === 'squadArrived')).toBe(false);
     });
 });
+
+describe('attacks scouting first', () => {
+    const scouting = directive({ attackPhase: 'scouting' });
+    const scout = { memory: { taskName: 'sq', baseRoomName: 'W1N1', role: 'scout' as const, targetRoom: 'W2N1' } };
+
+    test('a scout spawns, and no members until its report', () => {
+        const requests = squadTask.getSpawnRequests(task, ctx(homeWith(), { d: scouting }));
+        expect(requests).toEqual([{ taskName: 'sq', priority: MISSION_PRIORITY.attack, body: { pattern: [MOVE], maxRepeats: 1 }, memory: { role: 'scout', targetRoom: 'W2N1' } }]);
+        const withScout = homeWith(b => b.withMyCreep('s', 11, 11, scout));
+        expect(squadTask.getSpawnRequests(task, ctx(withScout, { d: scouting }))).toEqual([]);
+    });
+
+    test('a squad that has already started forming carries on', () => {
+        const home = homeWith(b => b.withMyCreep('a', 11, 11, member('melee')));
+        const roles = squadTask.getSpawnRequests(task, ctx(home, { d: scouting })).map(r => r.memory?.role);
+        expect(roles).toEqual(['scout', 'healer']);
+        // The healer is the second member: forming priority, not counting the scout.
+        expect(squadTask.getSpawnRequests(task, ctx(home, { d: scouting }))[1].priority).toBe(FORMING_SQUAD_PRIORITY);
+    });
+
+    test('once ready, the squad spawns as usual (the scout doesn\'t count as a member)', () => {
+        const home = homeWith(b => b.withMyCreep('s', 11, 11, scout));
+        const requests = squadTask.getSpawnRequests(task, ctx(home, { d: directive({ attackPhase: 'ready' }) }));
+        expect(requests.map(r => [r.memory?.role, r.priority])).toEqual([['melee', MISSION_PRIORITY.attack], ['healer', MISSION_PRIORITY.attack - 1]]);
+    });
+
+    test('the scout goes to the middle of the target room and stays; it isn\'t given squad state', () => {
+        const home = homeWith(b => b.withMyCreep('s', 11, 11, scout));
+        expect(squadTask.decide(task, ctx(home, { d: scouting })))
+            .toEqual([{ kind: 'move', creepName: 's', target: { x: 25, y: 25, roomName: 'W2N1' }, range: 20 }]);
+        const there = aRoom('W2N1').withMyCreep('s', 25, 25, scout).build();
+        expect(squadTask.decide(task, ctx(homeWith(), { rooms: [there], creeps: there.creepsPresent, d: scouting }))).toEqual([]);
+    });
+});

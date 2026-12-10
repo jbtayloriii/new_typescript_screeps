@@ -4,6 +4,7 @@ import {
     attackingHostiles, HOME_DEFENSE_CANCEL_COOLDOWN, homeDefenseNeed, homeThreats, maxThreat, threatParts,
 } from "military/home_defense";
 import { hostileSafeModeEnd } from "military/safe_mode";
+import { ATTACK_INTEL_MAX_AGE, ATTACK_SCOUTING_REASON, attackPhase } from "military/attack_profile";
 import { WorldSnapshot } from "snapshot/world";
 import { chooseNewRemoteRooms, remoteBlocker } from "tasks/remote_selection";
 import { roomLinearDistance } from "utils/room_names";
@@ -87,7 +88,8 @@ export function autoDefendSize(room: { hostileCombatCreeps: number, invaderCores
  *    same base, to carry the energy home.
  * 3. Assign pending directives to the closest suitable base.
  * 4. Claims move through their phases (scouting → evaluating → claiming → building; see
- *    `claim_phases.ts`), which can cancel or hold them.
+ *    `claim_phases.ts`), which can cancel or hold them. Attacks scout first while the target's
+ *    intel is too old to plan from (see `attackPhasePatch`).
  * 5. Automatic remote mining: each static base gets remote rooms up to its limit.
  * 6. Automatic defense: a remote room (or a claim target, once claiming) with NPC invaders
  *    (creeps or a core) gets a defend directive from its base. Player hostiles in remotes are left to manual orders (`cmd.defend`), since
@@ -168,13 +170,19 @@ export function planDirectives(input: DirectivePlanInput): DirectiveChanges {
         if (ending.has(d.id)) {
             continue;
         }
+        let active = d.status === 'active';
         if (d.status === 'pending') {
             const assignment = assignBase(d, input);
             if ('baseRoomName' in assignment) {
                 update.push({ id: d.id, patch: { status: 'active', baseRoomName: assignment.baseRoomName, reason: undefined } });
+                active = true;
             } else if (d.reason !== assignment.waiting) {
                 update.push({ id: d.id, patch: { reason: assignment.waiting } });
             }
+        }
+        if (d.type === 'attack' && active) {
+            const patch = attackPhasePatch(d, intel, world.tick);
+            if (patch) update.push({ id: d.id, patch });
         }
         const claimBase = input.bases.find(b => b.roomName === d.baseRoomName);
         if (d.type === 'claim' && d.status === 'active' && claimBase) {
@@ -297,6 +305,23 @@ export function planDirectives(input: DirectivePlanInput): DirectiveChanges {
     }
 
     return { create, update, end, intents, handoffs, alerts };
+}
+
+/**
+ * An attack's phase change, if any: `scouting` while the target's intel is missing or older than
+ * ATTACK_INTEL_MAX_AGE (the squad task sends a scout), `ready` once it's fresh. The reason is only
+ * set on a change, so it doesn't fight the safe mode hold over the reason every tick.
+ */
+export function attackPhasePatch(d: Directive, intel: IntelMap, tick: number): Partial<Directive> | null {
+    const phase = attackPhase(intel[d.targetRoom], tick);
+    if (phase === d.attackPhase) {
+        return null;
+    }
+    if (phase === 'scouting') {
+        const why = intel[d.targetRoom] ? `intel older than ${ATTACK_INTEL_MAX_AGE} ticks` : 'no intel';
+        return { attackPhase: phase, reason: `${ATTACK_SCOUTING_REASON} (${why})` };
+    }
+    return d.reason?.startsWith(ATTACK_SCOUTING_REASON) ? { attackPhase: phase, reason: undefined } : { attackPhase: phase };
 }
 
 /** Start of the reason on a military directive held by its target's safe mode (for `cmd.list`). */

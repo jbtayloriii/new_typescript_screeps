@@ -1,5 +1,5 @@
 import { describe, expect, test } from '@jest/globals';
-import { createCommands, formatDirective } from './commands';
+import { createCommands, formatAttackIntel, formatDirective } from './commands';
 import { createTestMemory } from 'testing/memory';
 import { worldOf } from 'testing/builders/world';
 import { aRoom } from 'testing/builders/room_snapshot_builder';
@@ -158,5 +158,41 @@ describe('formatDirective for claims', () => {
         expect(cmd.journal()).toBe('100 directiveCreated W2N1 d0 from W1N1 - attack (manual)\n100 directiveCreated W3N1 d1 - claim (manual)');
         expect(cmd.journal(1)).toBe('100 directiveCreated W3N1 d1 - claim (manual)');
         expect(cmd.journal(20, 'W2N1')).toBe('100 directiveCreated W2N1 d0 from W1N1 - attack (manual)');
+    });
+});
+
+describe('attack intel in cmd.list', () => {
+    const base = { lastSeen: 900, sources: [], keeperLairs: 0, hostileCombatCreeps: 0 };
+
+    test('another player\'s room: profile, intel age and defenses', () => {
+        const intel = {
+            ...base,
+            defense: {
+                towers: [{ x: 1, y: 1, energy: 800 }, { x: 2, y: 2, energy: 0 }],
+                spawns: 1,
+                ramparts: { count: 12, minKeyHits: 300000 },
+                threat: { attack: 0, ranged: 0, work: 0, heal: 0 },
+                storedEnergy: 125000,
+            },
+        };
+        expect(formatAttackIntel(intel, 1000)).toBe('target: static, intel 100 ticks old · towers 1/2 armed (800 energy) · spawns 1'
+            + ' · ramparts 12, weakest over a spawn/tower 300k · creep parts 0 attack, 0 ranged, 0 work, 0 heal · stored 125k');
+    });
+
+    test('a room nobody owns, and no intel', () => {
+        expect(formatAttackIntel({ ...base, hostileCombatCreeps: 2, hostileStructures: 3 }, 1000))
+            .toBe('target: defended, intel 100 ticks old · combat creeps 2 · towers 0 · structures 3');
+        expect(formatAttackIntel(undefined, 1000)).toBe('target: unknown, no intel');
+    });
+
+    test('shown under active attacks only', () => {
+        const { cmd } = setup();
+        cmd.attack('W2N1', { size: 2 });
+        cmd.remoteMine('W1N2');
+        expect(cmd.list().split('\n')).toEqual([
+            expect.stringContaining('attack W2N1'),
+            '    target: unknown, no intel',
+            expect.stringContaining('remoteMine W1N2'),
+        ]);
     });
 });

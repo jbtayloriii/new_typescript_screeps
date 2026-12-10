@@ -3,6 +3,7 @@ import { JournalEvent, JournalEventKind } from "journal/types";
 import { getMyStructures, getRange } from "snapshot/queries";
 import { MyCreepSnapshot, Pos, RoomSnapshot } from "snapshot/types";
 import { SpawnRequest, SquadTaskMemory, TaskContext, TaskDefinition } from "tasks/types";
+import { SCOUT_BODY } from "tasks/scout_task";
 import { chooseTarget, CombatRole, CombatTarget, decideCombat, StructureTargets } from "./combat";
 import { enemyProfile, HOME_DEFENSE_PRIORITY } from "./home_defense";
 import { hostileSafeModeEnd, SAFE_MODE_SPAWN_LEAD } from "./safe_mode";
@@ -29,6 +30,16 @@ const SELF_DEFENSE_RANGE = 3;
 const ROOM_CENTER_RANGE = 20;
 
 const ROLE_ORDER: readonly CombatRole[] = ['melee', 'ranged', 'healer'];
+
+/** The squad's members: its creeps except an attack's scout (see `scouting`). */
+export function squadMembers(ctx: TaskContext): MyCreepSnapshot[] {
+    return ctx.creeps.filter(c => c.memory.role !== 'scout');
+}
+
+/** True while an attack scouts its target first (the directive's `attackPhase`). */
+export function isScouting(task: SquadTaskMemory, ctx: TaskContext): boolean {
+    return task.mission === 'attack' && ctx.directives[task.directiveId]?.attackPhase === 'scouting';
+}
 
 function roleOf(creep: MyCreepSnapshot): CombatRole {
     const role = creep.memory.role;
@@ -174,7 +185,7 @@ export function squadEvents(
     }
     if (!isHomeDefense(task, ctx)) {
         const reached = members.filter(m => m.pos.roomName === task.targetRoom && !m.memory.arrived);
-        if (reached.length > 0 && !ctx.creeps.some(c => c.memory.arrived)) {
+        if (reached.length > 0 && !squadMembers(ctx).some(c => c.memory.arrived)) {
             intents.push({ kind: 'recordEvent', event: event('squadArrived', `${reached.length} of ${members.length} members, ${health}`) });
         }
         intents.push(...reached.map((m): Intent => ({ kind: 'setCreepMemory', creepName: m.name, patch: { arrived: true } })));
@@ -187,6 +198,18 @@ const STRUCTURE_TARGETS: Record<Mission, StructureTargets> = {
     defend: 'invaderCores',
     escort: 'none',
 };
+
+/**
+ * An attack's scout goes to the middle of the target room and stays there: its vision keeps the
+ * intel fresh. It isn't part of the squad.
+ */
+function scoutIntents(task: SquadTaskMemory, ctx: TaskContext): Intent[] {
+    const center: Pos = { x: 25, y: 25, roomName: task.targetRoom };
+    return ctx.creeps
+        .filter(c => c.memory.role === 'scout' && !c.spawning
+            && (c.pos.roomName !== task.targetRoom || getRange(c.pos, center) > ROOM_CENTER_RANGE))
+        .map((c): Intent => ({ kind: 'move', creepName: c.name, target: center, range: ROOM_CENTER_RANGE }));
+}
 
 /** The target for one member: in the mission area per the mission's rules, plus self-defense anywhere. */
 function targetFor(member: MyCreepSnapshot, task: SquadTaskMemory, ctx: TaskContext, guarded: readonly MyCreepSnapshot[]): CombatTarget | null {
@@ -224,6 +247,10 @@ function targetFor(member: MyCreepSnapshot, task: SquadTaskMemory, ctx: TaskCont
  * forming squad at FORMING_SQUAD_PRIORITY. If the squad is still incomplete after RALLY_TIMEOUT,
  * it moves out with what it has (see `nextSquadState`).
  *
+ * An attack whose target intel is too old (`attackPhase` 'scouting', set by the planner) first
+ * sends a scout, which stays in the room, and spawns no members until the intel is fresh. A squad
+ * that has already started forming carries on.
+ *
  * While the target room is in another player's safe mode, our creeps there can't attack or heal,
  * so the squad stays at (or goes back to) the rally point, and spawns nothing until
  * SAFE_MODE_SPAWN_LEAD ticks of it are left. Once it ends the squad moves out as usual.
@@ -245,22 +272,33 @@ export const squadTask: TaskDefinition<SquadTaskMemory> = {
         }
         const home = isHomeDefense(task, ctx);
         const roles = rolesFor(task, ctx);
+        const squad = squadMembers(ctx);
+        const requests: SpawnRequest[] = [];
+        if (isScouting(task, ctx)) {
+            if (!ctx.creeps.some(c => c.memory.role === 'scout')) {
+                requests.push({ taskName: task.name, priority: MISSION_PRIORITY[task.mission], body: SCOUT_BODY, memory: { role: 'scout', targetRoom: task.targetRoom } });
+            }
+            // The squad waits for the scout's report, unless it has already started forming.
+            if (squad.length === 0) {
+                return requests;
+            }
+        }
         // Once the first member exists (even still spawning), the rest of a forming squad spawns
         // ahead of most of the economy, so members don't age at the rally point.
-        const forming = ctx.creeps.length > 0 && currentSquadState(ctx.creeps.filter(c => !c.spawning)) === SquadState.RALLY;
+        const forming = squad.length > 0 && currentSquadState(squad.filter(c => !c.spawning)) === SquadState.RALLY;
         const basePriority = home ? HOME_DEFENSE_PRIORITY : forming ? FORMING_SQUAD_PRIORITY : MISSION_PRIORITY[task.mission];
-        const requests: SpawnRequest[] = [];
+        const memberRequests = (): number => requests.filter(r => r.memory?.role !== 'scout').length;
         for (const role of ROLE_ORDER) {
-            const have = ctx.creeps.filter(c => c.memory.role === role).length;
+            const have = squad.filter(c => c.memory.role === role).length;
             const want = roles.filter(r => r === role).length;
             for (let i = have; i < want; i++) {
                 requests.push({
                     taskName: task.name,
-                    priority: basePriority - requests.length,
+                    priority: basePriority - memberRequests(),
                     body: SQUAD_BODIES[role],
                     memory: { role },
                     // The base is under attack: the first defender spawns with the energy there is now.
-                    ...(home && ctx.creeps.length === 0 && requests.length === 0 ? { urgent: true } : {}),
+                    ...(home && squad.length === 0 && memberRequests() === 0 ? { urgent: true } : {}),
                 });
             }
         }
@@ -269,18 +307,22 @@ export const squadTask: TaskDefinition<SquadTaskMemory> = {
 
     decide(task, ctx) {
         const directive = ctx.directives[task.directiveId];
-        const members = ctx.creeps.filter(c => !c.spawning);
-        if (!directive || members.length === 0) {
+        if (!directive) {
             return [];
         }
-        const intents: Intent[] = [];
+        const intents: Intent[] = scoutIntents(task, ctx);
+        const squad = squadMembers(ctx);
+        const members = squad.filter(c => !c.spawning);
+        if (members.length === 0) {
+            return intents;
+        }
         const wanted = rolesFor(task, ctx).length;
         const rally = rallyPoint(ctx.home);
         const state = currentSquadState(members);
         // Held by the target's safe mode: wait at the rally point (members already out come back).
         const next = safeModeHold(task, ctx) !== undefined ? SquadState.RALLY
-            : nextSquadState(state, ctx.creeps, wanted, rally, !isHomeDefense(task, ctx));
-        for (const m of ctx.creeps) {
+            : nextSquadState(state, squad, wanted, rally, !isHomeDefense(task, ctx));
+        for (const m of squad) {
             // New members (no state yet) join the squad's state, so reinforcements go straight to it.
             if (m.memory.state !== next) {
                 intents.push({ kind: 'setCreepMemory', creepName: m.name, patch: { state: next } });

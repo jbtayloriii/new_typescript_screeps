@@ -1,3 +1,30 @@
+import { ThreatParts } from "directives/types";
+
+/**
+ * Another player's room defenses, for planning attacks (see docs/ATTACKS.md, Phase 1). Only
+ * recorded in rooms whose controller another player owns.
+ */
+export interface DefenseIntel {
+    /** Their towers, with the energy each held (a tower needs TOWER_ENERGY_COST to fire). */
+    readonly towers: readonly { readonly x: number; readonly y: number; readonly energy: number }[];
+    readonly spawns: number;
+    readonly ramparts: {
+        readonly count: number;
+        /**
+         * The hits an attack must get through to reach the easiest spawn or tower: the weakest
+         * rampart over one, or 0 if one has no rampart. Missing if there are no spawns or towers.
+         */
+        readonly minKeyHits?: number;
+    };
+    /**
+     * Combat parts on the hostile creeps here (fighters, dismantlers and healers): the most seen
+     * at once, remembered for DEFENSE_THREAT_MEMORY ticks after hostiles were last seen.
+     */
+    readonly threat: ThreatParts;
+    /** Energy in their storage and terminal: whether they can keep the towers full. */
+    readonly storedEnergy: number;
+}
+
 /**
  * What we know about a room, saved in `Memory.intel[roomName]` so decisions can use it without
  * vision. Kept small and JSON-safe; written by `recordIntel` whenever the room is visible.
@@ -28,10 +55,12 @@ export interface RoomIntel {
     readonly loot?: number;
     /** Owners of the hostile combat creeps seen at `lastSeen` (e.g. "Invader" for NPCs). */
     readonly hostileOwners?: readonly string[];
-    /** Hostile creeps with attack or ranged attack parts seen at `lastSeen`. */
+    /** Hostile combat creeps (see `isCombatHostile`: fighters and dismantlers) seen at `lastSeen`. */
     readonly hostileCombatCreeps: number;
     /** Last tick hostile combat creeps were seen here (kept across updates without hostiles). */
     readonly hostilesLastSeen?: number;
+    /** Another player's room: its defenses (see `DefenseIntel`). */
+    readonly defense?: DefenseIntel;
 }
 
 export type IntelMap = { readonly [roomName: string]: RoomIntel };
