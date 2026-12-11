@@ -168,3 +168,13 @@ describe('recordIntel: defenses of another player\'s room', () => {
         expect(recordIntel(quiet(1100 + DEFENSE_THREAT_MEMORY), second).defense?.threat).toEqual({ attack: 0, ranged: 0, work: 0, heal: 0 });
     });
 });
+
+describe('isAttackableHostileStructure', () => {
+    test('another player\'s controller is not a structure to attack', () => {
+        const room = aRoom('W1N2').withTick(5)
+            .withStructure(STRUCTURE_CONTROLLER, 25, 25, { owner: 'other' })
+            .withSpawn(10, 10, { owner: 'other' })
+            .build();
+        expect(recordIntel(room, undefined).hostileStructures).toBe(1);
+    });
+});

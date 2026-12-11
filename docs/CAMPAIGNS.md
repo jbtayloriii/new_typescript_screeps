@@ -1,7 +1,8 @@
 # Campaigns — design sketch
 
-Status: step 1 of "Suggested order" built on 2026-12-09 (campaigns can be planned, checked and
-shown, not deployed); the rest is design. A rethink of attacks: [ATTACKS.md](ATTACKS.md) Phase 1
+Status: steps 1 and 2 of "Suggested order" built on 2026-12-09 (campaigns can be planned,
+checked and shown, and record their target, breach and meeting point; they can't be deployed
+yet); the rest is design. A rethink of attacks: [ATTACKS.md](ATTACKS.md) Phase 1
 (intel) is built and stays; its phases 2–5 become pieces of campaigns (see "How ATTACKS.md fits").
 
 ## Goals
@@ -316,7 +317,8 @@ up by `memory.campaign` and `memory.unit`. Helpers run a spawn-only campaign tas
 The `scout` step records, while it can see the room:
 - objectives (from the goal), with their hits and the rampart on each;
 - towers with positions and energy, spawns;
-- **barriers**: every wall and rampart, with position and hits (only in the campaign record);
+- **barriers**: the walls, ramparts and other structures the breach goes through, with position
+  and hits (only those: every wall in the room would be too much for Memory);
 - the terrain, which never changes (from `Game.map.getRoomTerrain`; no vision needed).
 
 **Breach planning** (pure, tested): a shortest path on the 50×50 grid from the entrance (the exit
@@ -335,7 +337,22 @@ This is a custom Dijkstra over 2,500 tiles, not `PathFinder`: barrier costs don'
 breach is broken, they repair or build), so it's cheap.
 
 The breach is planned again whenever the room is visible and the barriers changed: they repair
-ramparts during the attack.
+ramparts during the attack. "Changed" means a structure in the way appeared or went, an objective
+did, the entrance moved, or hits changed by more than a step of about 19% (compared by a hash, so
+decay and small repairs don't replan it; the barriers' hits are still updated).
+
+**The approach and the meeting point** (from terrain and intel, no vision needed): the route from
+the lead base avoiding other players' rooms (`Game.map.findRoute`), planned again every 1500
+ticks or when the lead base changes. The target is entered from the side facing the room before
+it on the route; that's the breach's entrance. The meeting point is in the last room on the
+route that's safe (not another player's, no keepers, no armed towers, no fighters seen for 500
+ticks), stepping back towards the lead base if needed: the walkable tile with the most open
+tiles around it, about 5 in from the exit to the next room and near the middle of the widest
+exit. A meeting point set with `meet` overrides it (and if its room touches the target, sets the
+entrance).
+
+**Drain tiles**, for `starve`: walkable tiles one in from the entrance, next to an exit to step
+out by, sorted by their range to the nearest armed tower, farthest first (top 3).
 
 ## Checking a campaign
 
@@ -402,6 +419,7 @@ cmd.campaign.startAt(id, nodeId)                       which node a deployment s
 cmd.campaign.bases(id, bases | 'auto')                 helper bases (default 'auto')
 cmd.campaign.meet(id, room, x, y)                      override the meeting point
 cmd.campaign.check(id)                                 verify, estimate, timeline; ready if it passes
+cmd.campaign.scout(id, { force? })                     scout the target now (built; the scout step will do this itself)
 cmd.campaign.start(id, { force? })                     deploy (again)
 cmd.campaign.pause(id) / resume(id)
 cmd.campaign.abort(id)                                 end this deployment: back to ready
@@ -531,8 +549,19 @@ console ──► Memory.campaigns ──► planCampaigns (pure, empire) ──
    file, [campaigns/steps.ts](../src/campaigns/steps.ts); each kind gets its own file once it has
    `advance` and `decide`. **Added:** `node(..., { after })`, since the list order decides default
    `success` edges, and the fall-through warning above.
-2. **Scout and breach**: the `scout` step, the campaign's target record, objectives, breach
-   planning, the meeting point, and the target-room markers.
+2. ✅ **Scout and breach** (2026-12-09): the campaign's target record
+   ([campaigns/target.ts](../src/campaigns/target.ts)), objectives, breach planning
+   ([campaigns/breach.ts](../src/campaigns/breach.ts)), the approach and meeting point
+   ([campaigns/meeting.ts](../src/campaigns/meeting.ts)), `cmd.campaign.scout`, the target summary
+   in `show`, `check` and the panel, and the markers in the target and meeting rooms
+   ([campaigns/markers.ts](../src/campaigns/markers.ts)).
+   **Different from planned:** the record refreshes whenever the target is visible, whatever
+   made it visible, so the `scout` step's own runtime (send a scout unless the record is fresh,
+   then end) comes with the state machine in step 3; until then `cmd.campaign.scout(id)` sends
+   one. Only the breach's barriers are stored, not every wall. Free paths are taken before any
+   breach, so several objectives behind one rampart share it; only paths that break something
+   are kept for the markers. **Fixed on the way:** an enemy controller counted as an attackable
+   hostile structure in intel, so attack directives on owned rooms never finished.
 3. **`group`, `attack`, `wait`**: the squad's behavior moved into steps, spawning in nodes, the
    state machine running (edges, `safeMode` and `resume`), and back to `ready` with history and
    survivors. Spawning ahead comes with the dry-run estimates (step 7); until then, a node

@@ -1,6 +1,7 @@
 import { describe, expect, test } from '@jest/globals';
 import { createTestMemory } from 'testing/memory';
 import { createCampaignCommands, MAX_UNIT_CREEPS } from './commands';
+import { CampaignStore } from './store';
 import { VISUALS_DURATION } from 'visuals/settings';
 
 function setup() {
@@ -124,6 +125,8 @@ describe('cmd.campaign.check', () => {
         expect(cmd.check('c1')).toBe([
             'c1 W3N3 led by W1N1: destroy spawns + towers',
             '  target: unknown, no intel',
+            '  target: not seen yet; the scout step will scout it',
+            '  meeting point: planned next tick',
             '  plan: ok',
             '  → ready. Deploying comes later (docs/CAMPAIGNS.md, "Suggested order" step 3).',
         ].join('\n'));
@@ -163,7 +166,8 @@ describe('cmd.campaign.show and list', () => {
             '  group   group main+bait   success → attack                           spawns main',
             '  attack  attack main+bait  success → ready · failed → group',
             '  every node, unless listed: other outcomes → ready · safeMode → wait, then resume',
-            '  meeting point: chosen when scouting',
+            '  target: not seen yet; the scout step will scout it',
+            '  meeting point: planned next tick',
             '  check: not run',
         ].join('\n'));
         expect(cmd.show('c9')).toBe('No campaign c9');
@@ -184,7 +188,7 @@ describe('cmd.campaign.visuals and cancel', () => {
     test('the panel goes in the lead base by default, or a chosen room, for VISUALS_DURATION ticks', () => {
         const { cmd, memory } = setup();
         cmd.new('W3N3');
-        expect(cmd.visuals('c1')).toBe(`Campaign panel for c1 on in W1N1 for ${VISUALS_DURATION} ticks.`);
+        expect(cmd.visuals('c1')).toBe(`Campaign panel for c1 on in W1N1 for ${VISUALS_DURATION} ticks, with its markers in the target and meeting rooms.`);
         expect(memory.campaigns.c1.display).toEqual({ room: 'W1N1', until: 1000 + VISUALS_DURATION });
         expect(cmd.visuals('c1')).toBe('Campaign panel for c1 off.');
         cmd.visuals('c1', 'W3N3');
@@ -205,5 +209,50 @@ describe('cmd.campaign.visuals and cancel', () => {
         expect(memory.campaigns.c1).toMatchObject({ status: 'cancelled', endedAt: 1000 });
         expect(memory.campaigns.c1.display).toBeUndefined();
         expect(cmd.cancel('c1')).toBe('c1 is already cancelled.');
+    });
+});
+
+describe('cmd.campaign.scout', () => {
+    test('sends a scout from the lead base, once', () => {
+        const { cmd, memory } = setup();
+        cmd.new('W3N3');
+        expect(cmd.scout('c1')).toMatch(/^c1: scouting W3N3 from W1N1: d\d+ scout W3N3/);
+        expect(Object.values(memory.directives)).toMatchObject([{ type: 'scout', targetRoom: 'W3N3', baseRoomName: 'W1N1' }]);
+        expect(cmd.scout('c1')).toMatch(/^c1: already scouting: d\d+ scout W3N3/);
+    });
+
+    test('not while the target record is fresh, unless forced', () => {
+        const { cmd, memory } = setup();
+        cmd.new('W3N3');
+        new CampaignStore(memory).update('c1', { target: { seenAt: 900, objectives: [], towers: [], drainTiles: [] } });
+        expect(cmd.scout('c1')).toContain('was seen 100 ticks ago, so its scout step would end at once');
+        expect(Object.keys(memory.directives)).toHaveLength(0);
+        expect(cmd.scout('c1', { force: true })).toContain('scouting W3N3');
+    });
+
+    test('shows what it knows of the target', () => {
+        const { cmd, memory } = setup();
+        cmd.new('W3N3');
+        new CampaignStore(memory).update('c1', {
+            approach: { plannedAt: 990, from: 'W1N1', route: ['W2N1', 'W3N1'], entrance: 'right', meeting: { roomName: 'W2N1', x: 5, y: 25 } },
+            target: {
+                seenAt: 900, towers: [], drainTiles: [],
+                objectives: [
+                    { id: 's1' as Id<Structure>, type: STRUCTURE_SPAWN, x: 25, y: 25, hits: 5000, lastSeen: 900 },
+                    { id: 't1' as Id<Structure>, type: STRUCTURE_TOWER, x: 20, y: 20, hits: 3000, lastSeen: 800, destroyedAt: 900 },
+                ],
+                breach: {
+                    plannedAt: 900, entrance: 'right', signature: 'x', breakTicks: 120, unreachable: ['x1' as Id<Structure>],
+                    paths: [], barriers: [{ x: 22, y: 25, hits: 150_000, type: STRUCTURE_RAMPART }],
+                },
+            },
+        });
+        expect(cmd.show('c1')).toContain([
+            '  target: seen 100 ticks ago; the scout step will end at once',
+            '  objectives: 1 of 2 left (1 spawn)',
+            '  breach: 1 rampart · 150k hits · ~120 ticks at 25 WORK',
+            '  ! 1 objective out of reach, even through walls',
+            '  meeting point: W2N1 5,25 (route W2N1 → W3N1, in from the right)',
+        ].join('\n'));
     });
 });

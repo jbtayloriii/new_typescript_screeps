@@ -46,7 +46,11 @@ export type DrawCommand =
     | { readonly kind: 'rect'; readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly fill: string; readonly opacity: number }
     | { readonly kind: 'text'; readonly text: string; readonly x: number; readonly y: number; readonly color: string; readonly size: number }
     /** A short label centered on a room tile. */
-    | { readonly kind: 'glyph'; readonly text: string; readonly x: number; readonly y: number; readonly color: string; readonly size: number; readonly opacity: number };
+    | { readonly kind: 'glyph'; readonly text: string; readonly x: number; readonly y: number; readonly color: string; readonly size: number; readonly opacity: number }
+    /** A line through points (room tile coordinates). */
+    | { readonly kind: 'line'; readonly points: readonly (readonly [number, number])[]; readonly color: string; readonly width: number; readonly opacity: number; readonly dashed?: boolean }
+    /** An unfilled rectangle. */
+    | { readonly kind: 'outline'; readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly color: string; readonly opacity: number; readonly dashed?: boolean };
 
 /** Saved per room in `Memory.visuals`: which panels and overlays to draw, until which tick. */
 export interface VisualSettings {

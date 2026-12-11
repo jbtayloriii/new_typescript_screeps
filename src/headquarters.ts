@@ -12,6 +12,8 @@ import { Intent } from "intents/types";
 import { pruneVisuals } from "visuals/settings";
 import { CampaignStore } from "campaigns/store";
 import { campaignPanelsIn, roomsWithCampaignPanels } from "campaigns/panel";
+import { campaignMarkers, isDisplayed } from "campaigns/markers";
+import { refreshCampaignTargets } from "campaigns/target";
 import { layoutHud } from "visuals/layout";
 import { renderCommands } from "visuals/render";
 import { DestroyedEvent, hostileSafeModeEvents, recordEvent, structuresLostEvents } from "journal/journal";
@@ -70,6 +72,8 @@ export class Headquarters {
     for (const roomName of roomsNeedingIntel(world, Memory.intel)) {
       Memory.intel[roomName] = recordIntel(world.getRoom(roomName)!, Memory.intel[roomName]);
     }
+    // Campaigns keep their own record of their targets: objectives, the breach, the way in.
+    refreshCampaignTargets(new CampaignStore(Memory), world, Memory.intel);
 
     // Empire-level goals: flags, finishing, base assignment and automatic remote mining.
     const store = new DirectiveStore(Memory);
@@ -108,12 +112,20 @@ export class Headquarters {
     this.drawCampaignPanels(world.tick);
   }
 
-  /** Campaign panels shown in rooms that aren't bases (bases draw theirs in their HUD). */
+  /**
+   * Campaign panels shown in rooms that aren't bases (bases draw theirs in their HUD), and the
+   * markers of campaigns whose visuals are on (drawn without vision too, from what they last saw).
+   */
   private drawCampaignPanels(tick: number): void {
     const campaigns = new CampaignStore(Memory).all();
     for (const roomName of roomsWithCampaignPanels(campaigns, tick)) {
       if (!this.bases.has(roomName)) {
         renderCommands(layoutHud(campaignPanelsIn(campaigns, roomName, tick)), new RoomVisual(roomName));
+      }
+    }
+    for (const c of campaigns.filter(c => isDisplayed(c, tick))) {
+      for (const [roomName, commands] of campaignMarkers(c, tick)) {
+        renderCommands(commands, new RoomVisual(roomName));
       }
     }
   }

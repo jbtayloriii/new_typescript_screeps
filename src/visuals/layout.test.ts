@@ -1,6 +1,6 @@
 import { describe, expect, test } from '@jest/globals';
 import { HUD, layoutHud, truncate } from './layout';
-import { COLORS } from './types';
+import { COLORS, DrawCommand } from './types';
 
 describe('truncate', () => {
     test('cuts long text with an ellipsis', () => {
@@ -15,7 +15,7 @@ describe('layoutHud', () => {
             { title: 'A', rows: [{ text: 'one' }, { text: 'two', color: COLORS.warn }] },
             { title: 'B', rows: [] },
         ]);
-        const rects = commands.filter(c => c.kind === 'rect');
+        const rects = commands.filter((c): c is Extract<DrawCommand, { kind: 'rect' }> => c.kind === 'rect');
         const texts = commands.filter(c => c.kind === 'text');
 
         expect(rects).toHaveLength(2);

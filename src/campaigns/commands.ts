@@ -1,10 +1,13 @@
-import { formatAttackIntel } from "directives/commands";
+import { formatAttackIntel, formatDirective } from "directives/commands";
+import { DirectiveStore } from "directives/store";
+import { isEnded } from "directives/types";
 import { isValidRoomName, roomLinearDistance } from "utils/room_names";
 import { VISUALS_DURATION } from "visuals/settings";
 import { formatCampaign, formatCampaignLine, formatCheck, formatNodeKind, formatUnit } from "./format";
 import { runCheck } from "./plan";
 import { isStepKind, outcomesOf, STEP_KIND_NAMES, STEP_KINDS } from "./steps";
 import { CampaignStore } from "./store";
+import { needsScout } from "./target";
 import { fromTemplate, isTemplateName, TEMPLATE_NAMES } from "./templates";
 import { Campaign, CampaignGoal, PlanNode, READY, RESUME, StepParams, UNIT_ROLES, UnitSpec } from "./types";
 
@@ -37,6 +40,7 @@ export interface CampaignCommands {
     bases(id: string, bases: 'auto' | readonly RoomName[]): string;
     meet(id: string, room: RoomName, x: number, y: number): string;
     check(id: string): string;
+    scout(id: string, opts?: { force?: boolean }): string;
     cancel(id: string): string;
     visuals(id: string, room?: RoomName | 'off'): string;
 }
@@ -55,10 +59,12 @@ export const CAMPAIGN_HELP = `Campaigns (docs/CAMPAIGNS.md). Plan, check, then d
   cmd.campaign.edge(id, nodeId, outcome, target)        set one edge (null: back to the default)
   cmd.campaign.startAt(id, nodeId)                      the node a deployment starts at
   cmd.campaign.bases(id, ['W1N1', ...] | 'auto')        helper bases
-  cmd.campaign.meet(id, room, x, y)                     the meeting point (default: chosen when scouting)
+  cmd.campaign.meet(id, room, x, y)                     the meeting point (default: the last safe room on the route)
   cmd.campaign.check(id)                                check the plan; ready if it passes
+  cmd.campaign.scout(id, { force? })                    scout the target now, from the lead base (if not seen lately)
   cmd.campaign.cancel(id)
-  cmd.campaign.visuals(id, room? | 'off')               the campaign panel in a room (default: the lead base)`;
+  cmd.campaign.visuals(id, room? | 'off')               the campaign panel in a room (default: the lead base), and its
+                                                        markers in the target and meeting rooms`;
 
 const NAME = /^[A-Za-z][A-Za-z0-9_]*$/;
 const RESERVED = new Set([READY, RESUME]);
@@ -188,12 +194,12 @@ export function createCampaignCommands(getMemory: () => Memory, getTick: () => n
             }
             const { plan, units, profile } = fromTemplate(template, memory.intel[room], getTick());
             const c = store().add({ targetRoom: room, template, goal, leadBase, helpers: 'auto', units, plan }, getTick());
-            return `Created ${c.id} (target looks ${profile}; units sized to that):\n${formatCampaign(c)}`;
+            return `Created ${c.id} (target looks ${profile}; units sized to that):\n${formatCampaign(c, getTick())}`;
         },
 
         show(id) {
             const c = store().get(id);
-            return c ? formatCampaign(c) : `No campaign ${id}`;
+            return c ? formatCampaign(c, getTick()) : `No campaign ${id}`;
         },
 
         list(includeEnded = false) {
@@ -312,7 +318,28 @@ export function createCampaignCommands(getMemory: () => Memory, getTick: () => n
             const status = c.status === 'active' ? 'active' : check.problems.length === 0 ? 'ready' : 'draft';
             const updated = store().update(id, { check, status })!;
             const memory = getMemory();
-            return formatCheck(updated, formatAttackIntel(memory.intel[c.targetRoom], getTick()));
+            return formatCheck(updated, formatAttackIntel(memory.intel[c.targetRoom], getTick()), getTick());
+        },
+
+        scout(id, opts = {}) {
+            const c = store().get(id);
+            if (!c) {
+                return `No campaign ${id}`;
+            }
+            if (c.status === 'done' || c.status === 'cancelled') {
+                return `${id} is ${c.status}.`;
+            }
+            if (!needsScout(c, getTick()) && !opts.force) {
+                return `${id}: ${c.targetRoom} was seen ${getTick() - c.target!.seenAt} ticks ago, so its scout step would end at once.`
+                    + ` cmd.campaign.scout('${id}', { force: true }) to scout anyway.`;
+            }
+            const directives = new DirectiveStore(getMemory());
+            const existing = directives.all().find(d => d.type === 'scout' && d.targetRoom === c.targetRoom && !isEnded(d));
+            if (existing) {
+                return `${id}: already scouting: ${formatDirective(existing)}`;
+            }
+            const created = directives.add({ type: 'scout', targetRoom: c.targetRoom, source: 'manual', baseRoomName: c.leadBase }, getTick());
+            return `${id}: scouting ${c.targetRoom} from ${c.leadBase}: ${formatDirective(created)}. The target record fills in once it can see the room.`;
         },
 
         cancel(id) {
@@ -342,7 +369,7 @@ export function createCampaignCommands(getMemory: () => Memory, getTick: () => n
                 return `Invalid room name: ${where}`;
             }
             store().update(id, { display: { room: where, until: getTick() + VISUALS_DURATION } });
-            return `Campaign panel for ${id} on in ${where} for ${VISUALS_DURATION} ticks.`;
+            return `Campaign panel for ${id} on in ${where} for ${VISUALS_DURATION} ticks, with its markers in the target and meeting rooms.`;
         },
     };
 }

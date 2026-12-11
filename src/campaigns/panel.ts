@@ -1,16 +1,17 @@
 import { COLORS, Panel, Row } from "visuals/types";
-import { formatCheckSummary, formatEdges, formatGoal, formatNodeKind, formatStatus, formatUnit } from "./format";
+import { formatCheckSummary, formatEdges, formatGoal, formatNodeKind, formatStatus, formatTarget, formatUnit } from "./format";
 import { spawnPoints } from "./plan";
 import { Campaign } from "./types";
 
 /**
  * The campaign panel (docs/CAMPAIGNS.md, "Visuals"), drawn in the HUD stack of the room chosen
- * with `cmd.campaign.visuals`. For now it shows the plan; running nodes, units and spawning come
- * with deployment.
+ * with `cmd.campaign.visuals`. For now it shows the plan and what's known of the target; running
+ * nodes, units and spawning come with deployment.
  */
 export function campaignPanel(c: Campaign, tick: number): Panel {
     const rows: Row[] = [];
     rows.push({ text: `goal: ${formatGoal(c.goal)} · led by ${c.leadBase}` });
+    rows.push(...formatTarget(c, tick).map(l => ({ text: `${l.warn ? '! ' : ''}${l.text}`, ...(l.warn ? { color: COLORS.warn } : {}) })));
 
     rows.push({ text: 'Plan', color: COLORS.dim });
     const spawns = spawnPoints(c.plan);

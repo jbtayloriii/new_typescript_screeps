@@ -196,8 +196,26 @@ The empire is split into these pieces:
   (`success` → the next node in the list, anything else → `ready`, `safeMode` → wait then
   resume). Templates `assault`, `siege` and `drain` size their units from the target's
   `attackProfile`. `check` verifies the plan and makes a draft `ready`; any edit makes it a
-  draft again. `cmd.campaign.visuals` shows a panel of the plan. Campaigns can't be deployed
-  yet; `cmd.attack` still runs squads.
+  draft again. Campaigns can't be deployed yet; `cmd.attack` still runs squads.
+  - **Target record** ([campaigns/target.ts](campaigns/target.ts)): while the target is visible
+    (at most every 25 ticks), each campaign records its objectives (new ones added, missing ones
+    marked destroyed), towers, the breach and the drain tiles (just inside the entrance, farthest
+    from the towers). Older than 1500 ticks, the scout step will scout again;
+    `cmd.campaign.scout(id)` sends a scout now.
+  - **Breach** ([campaigns/breach.ts](campaigns/breach.ts), pure): Dijkstra from the entrance
+    to a tile next to each objective, where a wall, their rampart or other structure in the way
+    costs 10 plus the ticks to break it at 1,250 hits a tick (25 WORK). Objectives reachable
+    for free are taken first; then the cheapest breach, and everything it opens is free for the
+    next search. An objective's own rampart is in the breach. Planned again only when the
+    obstacles or objectives change (hits compared in ~19% steps).
+  - **Approach** ([campaigns/meeting.ts](campaigns/meeting.ts)): the route from the lead base
+    avoiding other players' rooms (replanned every 1500 ticks), the target side it enters by,
+    and the meeting point: in the last room before the target that isn't theirs, keepers', tower
+    covered or recently visited by fighters, a roomy tile 5 in from the exit. `meet` overrides it.
+  - **Visuals**: `cmd.campaign.visuals` shows a panel (the target summary and the plan) and
+    markers ([campaigns/markers.ts](campaigns/markers.ts)): in the target room the objectives,
+    the breach numbered with hits and its paths, tower ranges 5 and 20, and the drain tiles; in
+    the meeting room the meeting point.
 
 - **Military** ([military/](military/)): attack, defend and escort directives each run a `squad`
   task ([military/squad_task.ts](military/squad_task.ts)).

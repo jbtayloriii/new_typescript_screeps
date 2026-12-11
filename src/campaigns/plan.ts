@@ -243,7 +243,11 @@ export function checkPlan(campaign: Campaign): { problems: string[]; warnings: s
 
 /** A short hash of everything `check` looks at, to tell whether a saved check is still current. */
 export function planHash(campaign: Campaign): string {
-    const text = JSON.stringify([campaign.goal, campaign.leadBase, campaign.helpers, campaign.units, campaign.plan, campaign.meetingPoint ?? null]);
+    return hashText(JSON.stringify([campaign.goal, campaign.leadBase, campaign.helpers, campaign.units, campaign.plan, campaign.meetingPoint ?? null]));
+}
+
+/** A short hash of some text (djb2), to tell whether something changed without keeping it. */
+export function hashText(text: string): string {
     let hash = 5381;
     for (let i = 0; i < text.length; i++) {
         hash = ((hash << 5) + hash + text.charCodeAt(i)) | 0;

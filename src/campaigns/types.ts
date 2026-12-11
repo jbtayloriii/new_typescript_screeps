@@ -60,6 +60,81 @@ export interface CampaignCheck {
     readonly warnings: readonly string[];
 }
 
+/** One structure the goal needs gone, as last seen. */
+export interface Objective {
+    readonly id: Id<Structure>;
+    readonly type: StructureConstant;
+    readonly x: number;
+    readonly y: number;
+    readonly hits: number;
+    /** Hits of their rampart on the same tile, which takes the damage first. */
+    readonly rampartHits?: number;
+    readonly lastSeen: number;
+    /** Tick it was seen gone. */
+    readonly destroyedAt?: number;
+}
+
+/** A wall, rampart or other structure in the way, to break to get through. */
+export interface Barrier {
+    readonly x: number;
+    readonly y: number;
+    readonly hits: number;
+    readonly type: StructureConstant;
+}
+
+/** Which edge of a room: where units come in, or leave towards the target. */
+export type RoomSide = 'top' | 'right' | 'bottom' | 'left';
+
+/**
+ * The walls and ramparts to break to reach the objectives (docs/CAMPAIGNS.md, "Scouting and the
+ * breach"), planned from the side facing the meeting point.
+ */
+export interface BreachPlan {
+    readonly plannedAt: number;
+    readonly entrance: RoomSide | 'any';
+    /** In the order they're met. */
+    readonly barriers: readonly Barrier[];
+    /** The planned paths, each from the entrance (or an earlier path) on, as tiles y * 50 + x. */
+    readonly paths: readonly (readonly number[])[];
+    /** Ticks to break every barrier at BREACH_POWER. */
+    readonly breakTicks: number;
+    /** Objectives no path reaches, even through barriers. */
+    readonly unreachable: readonly Id<Structure>[];
+    /** What it was planned from, to replan only when that changes. */
+    readonly signature: string;
+}
+
+/** Where units gather before going in: chosen from the route, unless set with `cmd.campaign.meet`. */
+export interface MeetingPoint {
+    readonly x: number;
+    readonly y: number;
+    readonly roomName: RoomName;
+}
+
+/** How the lead base's units get to the target (see `planApproach`). */
+export interface Approach {
+    readonly plannedAt: number;
+    /** The lead base it was planned from: planned again if that changes. */
+    readonly from: RoomName;
+    /** Rooms after `from`, ending with the target; empty if there's no route. */
+    readonly route: readonly RoomName[];
+    /** The target's side they come in by. */
+    readonly entrance?: RoomSide;
+    /** The last safe room on the route, and a roomy tile in it near the exit. */
+    readonly meeting?: MeetingPoint;
+}
+
+/** What the campaign knows about its target, refreshed whenever the room is visible. */
+export interface TargetRecord {
+    readonly seenAt: number;
+    readonly owner?: string;
+    readonly objectives: readonly Objective[];
+    readonly towers: readonly { readonly x: number; readonly y: number; readonly energy: number }[];
+    readonly breach?: BreachPlan;
+    /** Tiles just inside the room, on the entrance side, as far from the towers as there are. */
+    readonly drainTiles: readonly { readonly x: number; readonly y: number }[];
+}
+
 export interface Campaign {
     readonly id: string;
     readonly targetRoom: RoomName;
@@ -75,8 +150,12 @@ export interface Campaign {
     readonly helpers: 'auto' | readonly RoomName[];
     readonly units: { readonly [name: string]: UnitSpec };
     readonly plan: CampaignPlan;
-    /** Set by hand with `cmd.campaign.meet`; otherwise chosen when scouting. */
-    readonly meetingPoint?: { readonly x: number; readonly y: number; readonly roomName: RoomName };
+    /** Set by hand with `cmd.campaign.meet`; otherwise the approach's is used. */
+    readonly meetingPoint?: MeetingPoint;
+    /** The route in and the meeting point chosen on it, from the lead base. */
+    readonly approach?: Approach;
+    /** The target as last seen (see `campaigns/target.ts`). */
+    readonly target?: TargetRecord;
     readonly check?: CampaignCheck;
     /** The campaign panel, while it's on (`cmd.campaign.visuals`). */
     readonly display?: { readonly room: RoomName; readonly until: number };

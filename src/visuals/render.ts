@@ -23,6 +23,23 @@ export function renderCommands(commands: readonly DrawCommand[], visual: RoomVis
                     opacity: command.opacity,
                 });
                 break;
+            case 'line':
+                visual.poly(command.points.map(([x, y]) => [x, y] as [number, number]), {
+                    stroke: command.color,
+                    strokeWidth: command.width,
+                    opacity: command.opacity,
+                    lineStyle: command.dashed ? 'dashed' : undefined,
+                });
+                break;
+            case 'outline':
+                visual.rect(command.x, command.y, command.width, command.height, {
+                    fill: 'transparent',
+                    stroke: command.color,
+                    strokeWidth: 0.05,
+                    opacity: command.opacity,
+                    lineStyle: command.dashed ? 'dashed' : undefined,
+                });
+                break;
         }
     }
 }

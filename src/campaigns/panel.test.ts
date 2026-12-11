@@ -19,6 +19,8 @@ describe('campaignPanel', () => {
         expect(panel.title).toBe('c1 drain → W3N3 · draft · tick 500');
         expect(panel.rows.map(r => r.text)).toEqual([
             'goal: spawns + towers · led by W1N1',
+            'target: not seen yet; the scout step will scout it',
+            'meeting point: planned next tick',
             'Plan',
             '▸ scout   scout             success → drain',
             '○ drain   starve bait       success, failed, stalled, ignored → group  (spawns bait)',

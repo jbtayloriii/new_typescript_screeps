@@ -5,10 +5,12 @@ import { lootableEnergy } from "tasks/energy_piles";
 
 /**
  * Hostile structures an attack has to destroy: owned by someone else, not counting walls,
- * ramparts and keeper lairs (which can't be "cleared").
+ * ramparts, keeper lairs and power banks (which can't be "cleared"), or the controller (which
+ * can't be attacked, and is in the room's structures because it has an owner).
  */
 export function isAttackableHostileStructure(s: StructureSnapshot): boolean {
     return s.owner === 'other'
+        && s.structureType !== STRUCTURE_CONTROLLER
         && s.structureType !== STRUCTURE_RAMPART
         && s.structureType !== STRUCTURE_KEEPER_LAIR
         && s.structureType !== STRUCTURE_POWER_BANK;

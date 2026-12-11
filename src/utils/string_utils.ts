@@ -119,3 +119,10 @@ export function basePlanCoordToBuildingObj(str: BasePlanningCoordinateString): {
     }
     throw new Error(`Unable to convert base planning coordinate string ${str} to building obj`);
 }
+
+/** 1234 → "1.2k", 3000000 → "3M": short enough for one console line or a room marker. */
+export function shortNumber(n: number): string {
+    if (n >= 1e6) return `${+(n / 1e6).toFixed(1)}M`;
+    if (n >= 1e3) return `${+(n / 1e3).toFixed(1)}k`;
+    return `${n}`;
+}

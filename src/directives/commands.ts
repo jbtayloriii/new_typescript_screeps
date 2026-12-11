@@ -1,3 +1,4 @@
+import { shortNumber } from "utils/string_utils";
 import { isValidRoomName, roomLinearDistance } from "utils/room_names";
 import { DirectiveStore } from "./store";
 import { Directive, DirectiveType, isEnded, isMilitary } from "./types";
@@ -80,13 +81,6 @@ export function formatDirective(d: Directive): string {
     if (d.escortedId) parts.push(`escorting ${d.escortedId}`);
     if (d.reason) parts.push(`- ${d.reason}`);
     return parts.join(' ');
-}
-
-/** 1234 → "1.2k", 3000000 → "3M": short enough for one console line. */
-function shortNumber(n: number): string {
-    if (n >= 1e6) return `${+(n / 1e6).toFixed(1)}M`;
-    if (n >= 1e3) return `${+(n / 1e3).toFixed(1)}k`;
-    return `${n}`;
 }
 
 /**
