@@ -70,8 +70,19 @@ describe('checkPlan', () => {
         }
         expect(checkPlan(campaign(fromTemplate('assault', undefined, 0).plan, { units: fromTemplate('assault', undefined, 0).units })))
             .toEqual({ problems: [], warnings: [] });
-        expect(problems(campaign(fromTemplate('siege', undefined, 0).plan, { units: fromTemplate('siege', undefined, 0).units })))
-            .toEqual(['node dismantle: dismantle steps can\'t run yet (docs/CAMPAIGNS.md "Suggested order", step 5)']);
+        expect(checkPlan(campaign(fromTemplate('siege', undefined, 0).plan, { units: fromTemplate('siege', undefined, 0).units })))
+            .toEqual({ problems: [], warnings: [] });
+        expect(problems(campaign(fromTemplate('drain', undefined, 0).plan, { units: fromTemplate('drain', undefined, 0).units })))
+            .toEqual(['node drain: starve steps can\'t run yet (docs/CAMPAIGNS.md "Suggested order", step 6)']);
+    });
+
+    test('a dismantle node without healers, under towers that were last seen with energy', () => {
+        const plan = { start: 'd', nodes: [node('d', 'dismantle', ['main'])] };
+        const units = { main: { dismantler: 2, melee: 1 } };
+        const towers = (energy: number) => ({ seenAt: 0, objectives: [], drainTiles: [], towers: [{ x: 1, y: 1, energy }, { x: 2, y: 2, energy }] });
+        expect(warnings(campaign(plan, { units, target: towers(500) }))).toEqual(['node d: dismantle under 2 armed towers (last seen) without healers']);
+        expect(warnings(campaign(plan, { units, target: towers(0) }))).toEqual([]);
+        expect(warnings(campaign(plan, { units: { main: { ...units.main, healer: 1 } }, target: towers(500) }))).toEqual([]);
     });
 
     test('an empty plan, a missing start, duplicate ids', () => {

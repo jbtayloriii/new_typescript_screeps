@@ -122,6 +122,16 @@ describe('planCampaigns', () => {
         expect(resumed.running).toMatchObject({ id: 'attack', startedAt: 100, formed: true });
     });
 
+    test('a dismantle node runs: its dismantlers lost, it fails back to ready', () => {
+        const plan = { start: 'group', nodes: [{ id: 'group', kind: 'group' as const, units: ['main'] }, { id: 'dismantle', kind: 'dismantle' as const, units: ['main'] }] };
+        const c = deployedAt(aCampaign({ plan, units: { main: { dismantler: 1, melee: 1 } } }), { id: 'dismantle', formed: true }, 100, { creeps: ['m1'] });
+        const guard = aRoom('W3N1').withRcl(5, { my: false, owner: 'them' }).withSpawn(25, 25, { owner: 'other' })
+            .withMyCreep('m1', 30, 25, { memory: campaignMemory('melee', 'main') }).build();
+        const { patch, events } = run(c, 300, guard);
+        expect(patch).toMatchObject({ status: 'ready', deployment: undefined });
+        expect(events).toEqual(['campaignNode dismantle failed (dismantlers lost) → ready', 'campaignReady deployment 1 ready: dismantle failed (dismantlers lost)']);
+    });
+
     test("a node's timeout", () => {
         const plan = aCampaign().plan;
         const c = deployedAt(aCampaign({ plan: { ...plan, nodes: [plan.nodes[0], { ...plan.nodes[1], timeout: 50 }, plan.nodes[2]] } }),

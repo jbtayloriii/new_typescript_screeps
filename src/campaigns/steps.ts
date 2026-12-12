@@ -39,8 +39,7 @@ export const STEP_KINDS: { readonly [K in StepKind]: StepInfo } = {
     },
     dismantle: {
         outcomes: [], units: 'required', params: {}, meetsGoal: true, expects: ['dismantler'],
-        description: 'dismantle the breach, then the objectives',
-        notYet: 'step 5',
+        description: 'dismantlers break the breach, then the objectives (fewest hits first); the guard keeps creeps off them',
     },
     starve: {
         outcomes: ['stalled', 'ignored'], units: 'required', params: { emptyBelow: 'number', window: 'number' }, meetsGoal: false,

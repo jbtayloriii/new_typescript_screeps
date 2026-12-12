@@ -1,8 +1,8 @@
 # Campaigns — design sketch
 
-Status: steps 1–4 of "Suggested order" built (2026-12-09 to 2026-12-11): campaigns can be
+Status: steps 1–5 of "Suggested order" built (2026-12-09 to 2026-12-11): campaigns can be
 planned, checked, shown and deployed, spawning from several bases, with `scout`, `group`,
-`attack` and `wait` steps, and `cmd.attack` is now an assault campaign. The rest is design. A rethink of attacks: [ATTACKS.md](ATTACKS.md) Phase 1
+`attack`, `dismantle` and `wait` steps, and `cmd.attack` is now an assault campaign. The rest is design. A rethink of attacks: [ATTACKS.md](ATTACKS.md) Phase 1
 (intel) is built and stays; its phases 2–5 become pieces of campaigns (see "How ATTACKS.md fits").
 
 ## Goals
@@ -611,7 +611,22 @@ console ──► Memory.campaigns ──► planCampaigns (pure, empire) ──
      assigned, keeping their memory.
    - Still only the running node spawns: spawning ahead for later nodes needs the estimates
      (step 7). No boosts.
-5. **`dismantle`** and the dismantler role.
+5. ✅ **`dismantle`** and the dismantler role (2026-12-11,
+   [campaigns/kinds/dismantle.ts](../src/campaigns/kinds/dismantle.ts)). The role came in step 3,
+   so this is the step: dismantlers break the breach in order, then the objectives by tier
+   (towers, spawns, extensions, the rest) and within a tier by **effective hits** (hits plus their
+   rampart's), a covered objective's rampart first. All dismantlers work the structure picked from
+   the lead dismantler's position. The guard (melee, ranged) takes hostile creeps within 5 of a
+   dismantler and otherwise hits the same structure; healers stay within 2 of the lead
+   dismantler. Moving out together and retreating to heal are shared with `attack`. The `siege`
+   template now passes `check`.
+   **Different from planned:**
+   - `failed` also when its dismantlers are all gone (and its units had any), not only when every
+     creep is: a guard alone can't take a base apart.
+   - "Healers if towers can fire" is a `check` warning: a `dismantle` node without healers while
+     the target record last saw towers with energy. The intel checks proper are step 7.
+   - `attack`'s dismantlers still use the old target order (closest in tier); only `dismantle`
+     sorts by effective hits.
 6. **`starve`**.
 7. **Checks against intel, and the dry-run timeline.**
 8. ATTACKS.md phases 2, 4 and 5 as they're needed.

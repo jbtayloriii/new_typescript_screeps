@@ -31,7 +31,8 @@ const CREEP_TIERS: readonly ((h: HostileCreepSnapshot) => boolean)[] = [
 ];
 
 /** Hostile structures in priority tiers: cores and towers (they fight back), spawns, extensions, the rest. */
-const STRUCTURE_TIERS: readonly StructureConstant[][] = [
+/** Structure priority: towers and cores, then spawns, then extensions (the rest after). */
+export const STRUCTURE_TIERS: readonly StructureConstant[][] = [
     [STRUCTURE_INVADER_CORE, STRUCTURE_TOWER],
     [STRUCTURE_SPAWN],
     [STRUCTURE_EXTENSION],

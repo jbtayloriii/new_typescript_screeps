@@ -210,7 +210,11 @@ The empire is split into these pieces:
     or half once one has waited 500 ticks); `attack` moves out together, fights creeps first, then
     the breach in order, then the objectives (dismantlers only structures), retreats to the
     meeting point below 40% health (with a healer) and goes back at 90%, fails when its units are
-    gone or after 3 retreats without progress; `wait` holds at the meeting point.
+    gone or after 3 retreats without progress; `dismantle` moves out and retreats the same way,
+    its dismantlers all on one structure: the breach, then objectives by tier and fewest effective
+    hits (a rampart on one goes first), its guard taking creeps within 5 of them and otherwise
+    hitting the same structure, its healers next to the lead dismantler; it also fails once its
+    dismantlers are gone; `wait` holds at the meeting point.
   - **Spawning** ([campaigns/spawning.ts](campaigns/spawning.ts), pure): until the running node
     is formed, its missing creeps get spawn slots: which base spawns each, and from when. Bodies
     are fixed at the lead base's energy capacity when the deployment starts. Helpers (`bases:

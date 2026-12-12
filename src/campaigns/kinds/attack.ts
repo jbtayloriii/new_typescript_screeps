@@ -5,10 +5,10 @@ import { COHESION_RANGE, squadHealth } from "military/squad_task";
 import { getRange } from "snapshot/queries";
 import { MyCreepSnapshot, Pos, RoomSnapshot } from "snapshot/types";
 import { objectivesFor, objectivesLeft } from "../target";
-import { Campaign, UnitRole } from "../types";
+import { Campaign, NodeRun, PlanNode, UnitRole } from "../types";
 import { nodeCreeps, roleOf } from "../units";
 import { act, holdAt, nearbyThreat } from "./moves";
-import { meetingPos, StepRuntime, targetCenter } from "./runtime";
+import { Advance, meetingPos, RunContext, StepRuntime, targetCenter } from "./runtime";
 
 /** A retreat counts as progress if what's left to break dropped by this share since the last one. */
 export const MIN_PROGRESS = 0.05;
@@ -60,7 +60,7 @@ export function structureTarget(pos: Pos, room: RoomSnapshot, c: Campaign): Comb
 }
 
 /** Where the leader heads: the first barrier of the breach, else an objective, else the room's middle. */
-function focus(c: Campaign): Pos {
+export function focus(c: Campaign): Pos {
     const first = c.target?.breach?.barriers[0] ?? (c.target ? objectivesLeft(c.target)[0] : undefined);
     return first ? { x: first.x, y: first.y, roomName: c.targetRoom } : targetCenter(c);
 }
@@ -81,39 +81,10 @@ function isOnEdge(pos: Pos): boolean {
  * or after MAX_STALLED_RETREATS retreats in a row without breaking MIN_PROGRESS of what's left.
  */
 export const attackStep: StepRuntime = {
-    advance(node, run, c, ctx) {
-        const state = (run.state as unknown as AttackState | undefined) ?? INITIAL;
-        const room = ctx.world.getRoom(c.targetRoom);
-        if (room && objectivesFor(c.goal, room).length === 0) {
-            return { outcome: 'success' };
-        }
-        const members = nodeCreeps(ctx.creeps, node);
-        if (run.formed && members.length === 0) {
-            return { outcome: 'failed', note: 'units lost' };
-        }
-        if (!run.formed) {
-            return {};
-        }
-        const alive = members.filter(m => !m.spawning);
-        const hits = state.hits ?? hitsLeft(c);
-        const healed = alive.some(m => roleOf(m) === 'healer');
-        const health = squadHealth(alive);
-        if (state.mode === 'engage' && healed && health < RETREAT_BELOW) {
-            const left = hitsLeft(c);
-            const stalls = left < hits * (1 - MIN_PROGRESS) ? 0 : state.stalls + 1;
-            if (stalls >= MAX_STALLED_RETREATS) {
-                return { outcome: 'failed', note: `${stalls} retreats without progress` };
-            }
-            return { state: { mode: 'retreat', retreats: state.retreats + 1, stalls, hits: left } };
-        }
-        if (state.mode === 'retreat' && (health >= RETREAT_RECOVER || !healed)) {
-            return { state: { ...state, mode: 'engage', hits } };
-        }
-        return { state: { ...state, hits } };
-    },
+    advance: (node, run, c, ctx) => advanceAssault(node, run, c, ctx),
 
     decide(_node, run, c, creeps, ctx) {
-        const state = (run.state as unknown as AttackState | undefined) ?? INITIAL;
+        const state = assaultState(run);
         const members = creeps.filter(m => !m.spawning);
         if (!run.formed || state.mode === 'retreat') {
             return holdAt(members, meetingPos(c), ctx.world);
@@ -130,17 +101,69 @@ export const attackStep: StepRuntime = {
                 const creep = roleOf(m) === 'dismantler' ? null : chooseTarget(m.pos, room, 'none');
                 const target = creep ?? structureTarget(m.pos, room, c);
                 intents.push(...act(m, target, members, ctx.world, m === leader ? goal : leader.pos));
-                continue;
-            }
-            const threat = nearbyThreat(m, ctx.world);
-            if (m === leader) {
-                const straggler = members.some(o => o !== leader && getRange(o.pos, leader.pos) > COHESION_RANGE);
-                const waiting = straggler && !isOnEdge(leader.pos);
-                intents.push(...act(m, threat, members, ctx.world, waiting ? null : goal));
             } else {
-                intents.push(...act(m, threat, members, ctx.world, leader.pos));
+                intents.push(...moveOut(m, leader, members, goal, ctx));
             }
         }
         return intents;
     },
 };
+
+export function assaultState(run: NodeRun): AttackState {
+    return (run.state as unknown as AttackState | undefined) ?? INITIAL;
+}
+
+/**
+ * The advance `attack` and `dismantle` share: `success` once a visible target has no objectives
+ * left; `failed` once the units are gone (or `lost` says why, e.g. no dismantlers left), or after
+ * MAX_STALLED_RETREATS retreats without progress; otherwise retreat and engage by health.
+ */
+export function advanceAssault(node: PlanNode, run: NodeRun, c: Campaign, ctx: RunContext,
+    lost?: (members: readonly MyCreepSnapshot[]) => string | undefined): Advance {
+    const state = assaultState(run);
+    const room = ctx.world.getRoom(c.targetRoom);
+    if (room && objectivesFor(c.goal, room).length === 0) {
+        return { outcome: 'success' };
+    }
+    const members = nodeCreeps(ctx.creeps, node);
+    if (run.formed && members.length === 0) {
+        return { outcome: 'failed', note: 'units lost' };
+    }
+    if (!run.formed) {
+        return {};
+    }
+    const why = lost?.(members);
+    if (why) {
+        return { outcome: 'failed', note: why };
+    }
+    const alive = members.filter(m => !m.spawning);
+    const hits = state.hits ?? hitsLeft(c);
+    const healed = alive.some(m => roleOf(m) === 'healer');
+    const health = squadHealth(alive);
+    if (state.mode === 'engage' && healed && health < RETREAT_BELOW) {
+        const left = hitsLeft(c);
+        const stalls = left < hits * (1 - MIN_PROGRESS) ? 0 : state.stalls + 1;
+        if (stalls >= MAX_STALLED_RETREATS) {
+            return { outcome: 'failed', note: `${stalls} retreats without progress` };
+        }
+        return { state: { mode: 'retreat', retreats: state.retreats + 1, stalls, hits: left } };
+    }
+    if (state.mode === 'retreat' && (health >= RETREAT_RECOVER || !healed)) {
+        return { state: { ...state, mode: 'engage', hits } };
+    }
+    return { state: { ...state, hits } };
+}
+
+/**
+ * A member outside the target room, moving out together: the leader heads for `goal`, but waits
+ * for stragglers (unless it's on an exit tile); the others follow it. All fight back on the way.
+ */
+export function moveOut(m: MyCreepSnapshot, leader: MyCreepSnapshot, members: readonly MyCreepSnapshot[], goal: Pos, ctx: RunContext): Intent[] {
+    const threat = roleOf(m) === 'dismantler' ? null : nearbyThreat(m, ctx.world);
+    if (m !== leader) {
+        return act(m, threat, members, ctx.world, leader.pos);
+    }
+    const straggler = members.some(o => o !== leader && getRange(o.pos, leader.pos) > COHESION_RANGE);
+    const waiting = straggler && !isOnEdge(leader.pos);
+    return act(m, threat, members, ctx.world, waiting ? null : goal);
+}

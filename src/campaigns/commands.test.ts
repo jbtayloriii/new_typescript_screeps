@@ -174,7 +174,7 @@ describe('cmd.campaign.check', () => {
         cmd.node('c1', 'drain', 'starve', { units: ['bait'], next: { stalled: 'group', ignored: 'group', failed: 'group' }, after: 'scout' });
         cmd.node('c1', 'group', 'group', { units: ['main', 'bait'] });
         const out = cmd.check('c1');
-        expect(out).toContain('plan: 2 problems');
+        expect(out).toContain('plan: 1 problem');
         expect(out.split('\n').filter(l => l.includes('✗')).every(l => l.includes('can\'t run yet'))).toBe(true);
         expect(memory.campaigns.c1.status).toBe('draft');
     });
@@ -303,8 +303,8 @@ describe('cmd.campaign.start, pause, resume, abort', () => {
 
     test("start refuses a plan with problems, and steps that can't run yet", () => {
         const { cmd, memory } = setup();
-        cmd.new('W3N3', { template: 'siege' });
-        expect(cmd.start('c1')).toContain('✗ node dismantle: dismantle steps can\'t run yet');
+        cmd.new('W3N3', { template: 'drain' });
+        expect(cmd.start('c1')).toContain('✗ node drain: starve steps can\'t run yet');
         expect(memory.campaigns.c1.status).toBe('draft');
     });
 

@@ -170,6 +170,10 @@ export function checkPlan(campaign: Campaign): { problems: string[]; warnings: s
         } else if (info.expects && defined.length > 0 && !hasRole(defined, units, info.expects)) {
             warnings.push(`${where}: ${node.kind} is meant for ${info.expects.join(' / ')}, and its units have none`);
         }
+        const towers = campaign.target?.towers.filter(t => t.energy > 0).length ?? 0;
+        if (node.kind === 'dismantle' && towers > 0 && defined.length > 0 && !hasRole(defined, units, ['healer'])) {
+            warnings.push(`${where}: dismantle under ${towers} armed tower${towers === 1 ? '' : 's'} (last seen) without healers`);
+        }
 
         // Parameters.
         for (const [key, value] of Object.entries(node.params ?? {})) {
