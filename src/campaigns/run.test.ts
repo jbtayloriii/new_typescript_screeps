@@ -3,6 +3,7 @@ import { aCampaign, aTargetRecord, campaignMemory, deployedAt } from 'testing/bu
 import { aRoom } from 'testing/builders/room_snapshot_builder';
 import { worldOf } from 'testing/builders/world';
 import { RoomSnapshot } from 'snapshot/types';
+import { CampaignBase } from './spawning';
 import { endDeployment, HISTORY_LENGTH, MAX_DEPLOYMENT_TICKS, planCampaigns, startDeployment } from './run';
 import { Campaign, DeploymentRecord, SAFE_MODE_NODE } from './types';
 
@@ -138,6 +139,40 @@ describe('planCampaigns', () => {
         const c = deployedAt(aCampaign({ target: aTargetRecord(1000) }), { id: 'scout' }, 1000, { pausedAt: 1010 });
         expect(run(c, 1050).d?.running.id).toBe('scout');
         expect(run(c, 1050, aRoom('W3N1').build()).patch.status).toBe('done');
+    });
+});
+
+describe('planCampaigns: spawning from bases', () => {
+    const base = (roomName: RoomName, energyCapacity = 1300): CampaignBase =>
+        ({ roomName, energyCapacity, storageEnergy: 100_000, underAttack: false, spawnBusy: [0] });
+    const runWith = (c: Campaign, tick: number, bases: CampaignBase[], ...rooms: RoomSnapshot[]) =>
+        planCampaigns({ world: worldOf([home(tick), ...rooms]), intel: {}, campaigns: [c], bases });
+
+    test("bodies are fixed to the lead base's capacity, and the unformed node gets slots", () => {
+        const c = deployedAt(aCampaign(), { id: 'group' }, 100);
+        const d = runWith(c, 150, [base('W1N1', 1800), base('W2N1')]).updates[0].patch.deployment;
+        expect(d?.bodyEnergy).toBe(1800);
+        expect(d?.running.spawns?.slots.map(s => [s.id, s.role, s.base])).toEqual([['1', 'healer', 'W1N1'], ['2', 'melee', 'W2N1']]);
+        expect(d?.nextSlot).toBe(3);
+    });
+
+    test('a formed node drops its slots; without bases, nothing is planned', () => {
+        const c = deployedAt(aCampaign(), { id: 'group' }, 100, { bodyEnergy: 1300 });
+        const far = aRoom('W2N1')
+            .withMyCreep('m1', 5, 26, { memory: campaignMemory('melee', 'main') })
+            .withMyCreep('h1', 30, 25, { memory: campaignMemory('healer', 'main') })
+            .build();
+        expect(runWith(c, 150, [base('W1N1')], far).updates[0].patch.deployment?.running).toEqual({ id: 'group', startedAt: 100, formed: true });
+        expect(run(c, 150).d?.running).toEqual({ id: 'group', startedAt: 100 });
+    });
+
+    test('helper creeps are handed to the lead base once spawned', () => {
+        const c = deployedAt(aCampaign(), { id: 'group' }, 100, { bodyEnergy: 1300 });
+        const helped = aRoom('W2N1')
+            .withMyCreep('m1', 5, 26, { memory: { ...campaignMemory('melee', 'main', ''), baseRoomName: 'W2N1' } })
+            .withMyCreep('h1', 30, 25, { spawning: true, memory: { ...campaignMemory('healer', 'main', ''), baseRoomName: 'W2N1' } })
+            .build();
+        expect(runWith(c, 150, [base('W1N1')], helped).handoffs).toEqual([{ creepName: 'm1', baseRoomName: 'W1N1' }]);
     });
 });
 

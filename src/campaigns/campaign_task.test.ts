@@ -3,13 +3,13 @@ import { aCampaign, aTargetRecord, campaignMemory, deployedAt } from 'testing/bu
 import { aTaskContext } from 'testing/builders/context';
 import { aRoom } from 'testing/builders/room_snapshot_builder';
 import { worldOf } from 'testing/builders/world';
-import { FORMING_SQUAD_PRIORITY, MISSION_PRIORITY } from 'military/squads';
+import { FORMING_SQUAD_PRIORITY } from 'military/squads';
 import { MyCreepSnapshot, RoomSnapshot } from 'snapshot/types';
 import { planTasks } from 'tasks/task_planning';
 import { CampaignTaskMemory } from 'tasks/types';
 import { campaignTask, MIN_REUSE_TTL } from './campaign_task';
 import { Campaign, SAFE_MODE_NODE } from './types';
-import { DISMANTLER_BODY, unitBody } from './units';
+import { exactBody, fixedBody } from './spawning';
 
 const TASK: CampaignTaskMemory = { type: 'campaign', name: 'W1N1_campaign_1', roomName: 'W1N1', campaignId: 'c1' };
 
@@ -19,41 +19,64 @@ function context(c: Campaign, opts: { creeps?: MyCreepSnapshot[]; rooms?: RoomSn
     return aTaskContext(home, { world, creeps: opts.creeps ?? world.myCreeps, campaigns: { c1: c } });
 }
 
+const slot = (id: string, role: 'melee' | 'healer' | 'dismantler', base = 'W1N1', startAt = 1000) => ({ id, unit: 'main', role, base, startAt });
+
+/** Running `group`, with spawn slots, bodies built for 1300 energy. */
+function spawningGroup(slots: ReturnType<typeof slot>[], c: Campaign = aCampaign(), extra: Partial<Campaign['deployment']> = {}): Campaign {
+    return deployedAt(c, { id: 'group', spawns: { plannedAt: 900, readyAt: 1400, slots } }, 900, { bodyEnergy: 1300, ...extra });
+}
+
 describe('campaign task: spawning', () => {
-    test("the running node's missing creeps, with their unit; the first at the attack priority", () => {
-        const c = deployedAt(aCampaign({ units: { main: { melee: 1, healer: 1, tough: true } } }), { id: 'group' });
-        expect(campaignTask.getSpawnRequests(TASK, context(c))).toEqual([
-            { taskName: TASK.name, priority: MISSION_PRIORITY.attack, body: unitBody('melee', true), memory: { role: 'melee', campaign: 'c1', unit: 'main' } },
-            { taskName: TASK.name, priority: MISSION_PRIORITY.attack - 1, body: unitBody('healer', true), memory: { role: 'healer', campaign: 'c1', unit: 'main' } },
-        ]);
+    test("this base's slots whose start has come, with the deployment's bodies", () => {
+        const c = spawningGroup([slot('1', 'melee'), slot('2', 'healer', 'W1N1', 1001), slot('3', 'healer', 'W2N3')],
+            aCampaign({ units: { main: { melee: 1, healer: 2, tough: true } } }));
+        expect(campaignTask.getSpawnRequests(TASK, context(c))).toEqual([{
+            taskName: TASK.name, priority: FORMING_SQUAD_PRIORITY, body: exactBody(fixedBody('melee', true, 1300)!),
+            memory: { role: 'melee', campaign: 'c1', unit: 'main', slot: '1' },
+        }]);
+        expect(campaignTask.getSpawnRequests(TASK, context(c, { tick: 1001 })).map(r => r.memory?.slot)).toEqual(['1', '2']);
+        const helper = { ...TASK, roomName: 'W2N3', helper: true };
+        expect(campaignTask.getSpawnRequests(helper, { ...context(c), home: aRoom('W2N3').build() }).map(r => r.memory?.slot)).toEqual(['3']);
     });
 
-    test('once one exists, the rest at the forming priority; survivors count', () => {
-        const c = deployedAt(aCampaign(), { id: 'group' });
-        const ctx = context(c, { rooms: [aRoom('W2N1').withMyCreep('m1', 5, 25, { memory: campaignMemory('melee', 'main') }).build()] });
-        expect(campaignTask.getSpawnRequests(TASK, ctx).map(r => [r.memory?.role, r.priority])).toEqual([['healer', FORMING_SQUAD_PRIORITY]]);
+    test('not for a slot whose creep has started', () => {
+        const c = spawningGroup([slot('1', 'melee')]);
+        const ctx = context(c, { rooms: [aRoom('W2N1').withMyCreep('m1', 5, 25, { spawning: true, memory: { ...campaignMemory('melee', 'main'), slot: '1' } }).build()] });
+        expect(campaignTask.getSpawnRequests(TASK, ctx)).toEqual([]);
     });
 
     test('nothing once formed, paused, between deployments, or early in a safe mode wait', () => {
-        const base = aCampaign();
-        expect(campaignTask.getSpawnRequests(TASK, context(deployedAt(base, { id: 'group', formed: true })))).toEqual([]);
-        expect(campaignTask.getSpawnRequests(TASK, context(deployedAt(base, { id: 'group' }, 100, { pausedAt: 500 })))).toEqual([]);
-        expect(campaignTask.getSpawnRequests(TASK, context(base))).toEqual([]);
-        const waiting = deployedAt(base, { id: SAFE_MODE_NODE }, 100, { interrupted: { id: 'group', startedAt: 100 } });
+        const slots = [slot('1', 'melee'), slot('2', 'healer')];
+        const formed = spawningGroup(slots);
+        expect(campaignTask.getSpawnRequests(TASK, context({ ...formed, deployment: { ...formed.deployment!, running: { ...formed.deployment!.running, formed: true } } }))).toEqual([]);
+        expect(campaignTask.getSpawnRequests(TASK, context(spawningGroup(slots, aCampaign(), { pausedAt: 950 })))).toEqual([]);
+        expect(campaignTask.getSpawnRequests(TASK, context(aCampaign()))).toEqual([]);
+        const running = spawningGroup(slots).deployment!.running;
+        const waiting = deployedAt(aCampaign(), { id: SAFE_MODE_NODE }, 100, { interrupted: running, bodyEnergy: 1300 });
         const safe = (ticks: number) => [aRoom('W3N1').withRcl(5, { my: false, owner: 'them', safeMode: ticks }).build()];
         expect(campaignTask.getSpawnRequests(TASK, context(waiting, { rooms: safe(1000) }))).toEqual([]);
         expect(campaignTask.getSpawnRequests(TASK, context(waiting, { rooms: safe(100) }))).toHaveLength(2);
     });
 
-    test('the scout step: a scout, unless the target was seen lately', () => {
+    test('the scout step: a scout from the lead base, unless the target was seen lately', () => {
         const c = deployedAt(aCampaign(), { id: 'scout' });
         expect(campaignTask.getSpawnRequests(TASK, context(c)).map(r => r.memory)).toEqual([{ role: 'scout', campaign: 'c1' }]);
         expect(campaignTask.getSpawnRequests(TASK, context({ ...c, target: aTargetRecord(900) }))).toEqual([]);
+        expect(campaignTask.getSpawnRequests({ ...TASK, helper: true }, context(c))).toEqual([]);
     });
 
     test('dismantlers get WORK bodies', () => {
-        const c = deployedAt(aCampaign({ units: { main: { dismantler: 1 } } }), { id: 'group' });
-        expect(campaignTask.getSpawnRequests(TASK, context(c))[0].body).toEqual(DISMANTLER_BODY);
+        const c = spawningGroup([slot('1', 'dismantler')], aCampaign({ units: { main: { dismantler: 1 } } }));
+        expect(campaignTask.getSpawnRequests(TASK, context(c))[0].body).toEqual(exactBody(fixedBody('dismantler', false, 1300)!));
+    });
+
+    test('a helper task does nothing with creeps, and ends once it has no slots or creeps', () => {
+        const helper = { ...TASK, roomName: 'W2N3', helper: true };
+        const c = spawningGroup([slot('1', 'melee', 'W2N3')]);
+        const ctx = { ...context(c), home: aRoom('W2N3').build(), creeps: [] };
+        expect(campaignTask.decide(helper, ctx)).toEqual([]);
+        expect(campaignTask.isDone(helper, ctx)).toBe(false);
+        expect(campaignTask.isDone(helper, { ...ctx, campaigns: { c1: spawningGroup([slot('1', 'melee')]) } })).toBe(true);
     });
 });
 

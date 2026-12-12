@@ -128,6 +128,8 @@ declare global {
     /** Campaign creeps: the campaign (e.g. "c1") and the unit within it (e.g. "main"). */
     campaign?: string;
     unit?: string;
+    /** Campaign creeps: the spawn slot it was spawned for (see `SpawnSlot`). */
+    slot?: string;
   }
 
   /** A road route, compactly: per room, tile indexes (y * 50 + x). */

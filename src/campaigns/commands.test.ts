@@ -3,6 +3,9 @@ import { createTestMemory } from 'testing/memory';
 import { createCampaignCommands, MAX_UNIT_CREEPS } from './commands';
 import { CampaignStore } from './store';
 import { VISUALS_DURATION } from 'visuals/settings';
+import { aRoom } from 'testing/builders/room_snapshot_builder';
+import { worldOf } from 'testing/builders/world';
+import { CampaignBase } from './spawning';
 
 function setup() {
     const memory = createTestMemory();
@@ -139,6 +142,29 @@ describe('cmd.campaign.check', () => {
         cmd.unit('c1', 'ghost', { melee: 1 });
         expect(cmd.check('c1')).toContain('  plan: ok, 1 warning\n  ! node attack: success goes on to oops, only because it\'s next in the list');
         expect(memory.campaigns.c1.status).toBe('ready');
+    });
+
+    test('with bases: the bodies, what each base spawns, and the bases left out; a body the lead can\'t build stops it', () => {
+        const memory = createTestMemory();
+        memory.bases_v3['W1N1'] = { currentControllerLevelPlan: 0, lastBaseLayoutPlanTick: 0, initialSpawn: '10_10', baseLayout: {} };
+        const base = (roomName: RoomName, overrides: Partial<CampaignBase> = {}): CampaignBase =>
+            ({ roomName, energyCapacity: 1300, storageEnergy: 100_000, underAttack: false, spawnBusy: [0], ...overrides });
+        let bases = [base('W1N1'), base('W2N3'), base('W5N5', { underAttack: true })];
+        const world = worldOf([aRoom('W1N1').withTick(1000).build()]);
+        const cmd = createCampaignCommands(() => memory, () => 1000, () => ({ world, bases }));
+        cmd.new('W3N3');
+        const out = cmd.check('c1');
+        expect(out).toMatch(/  bodies at W1N1's 1300 energy: melee \d+ parts \(.+\), healer \d+ parts/);
+        expect(out).toMatch(/  spawning for group: ready ~\d+ ticks after start, at W3N3 \(no meeting point yet\)/);
+        expect(out).toMatch(/  W1N1 \(lead, ~\d+ ticks away\): \d+ \w+/);
+        expect(out).toMatch(/  W2N3 \(helper, up to 50% of its spawn time, ~\d+ ticks away\): /);
+        expect(out).toContain('  left out: W5N5 (under attack)');
+        expect(memory.campaigns.c1.status).toBe('ready');
+
+        bases = [base('W1N1', { energyCapacity: 200 })];
+        expect(cmd.check('c1')).toContain('✗ W1N1\'s 200 energy capacity can\'t build a healer body');
+        expect(memory.campaigns.c1.status).toBe('draft');
+        expect(cmd.start('c1')).toContain('→ fix the problems');
     });
 
     test('the doc\'s drain-before-siege example checks clean, but for steps that can\'t run yet', () => {

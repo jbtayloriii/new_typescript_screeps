@@ -54,10 +54,32 @@ export function formatDeployment(c: Campaign, tick: number): string[] {
         `deployment ${d.number} since t${d.startedAt} (${tick - d.startedAt} ticks): ${runningName(run.id)} for ${tick - run.startedAt} ticks${forming}${paused}`,
         `creeps: ${d.creeps.length} alive, ${d.spawned} spawned, ${d.lost} lost`,
     ];
+    const spawning = formatSpawns(c, tick);
+    if (spawning) {
+        lines.push(spawning);
+    }
     if (d.path.length > 0) {
         lines.push(`path: ${formatPath(d.path)}`);
     }
     return lines;
+}
+
+/**
+ * The running node's spawn slots (or the interrupted node's, near the end of a safe mode wait):
+ * "spawning: ready ~t1190 · W1N1 healer now, melee in 30 · W2N1 melee in 50". Undefined without slots.
+ */
+export function formatSpawns(c: Campaign, tick: number): string | undefined {
+    const d = c.deployment;
+    const spawns = d?.running.id === SAFE_MODE_NODE ? d.interrupted?.spawns : d?.running.spawns;
+    if (!spawns || spawns.slots.length === 0) {
+        return undefined;
+    }
+    const byBase = new Map<RoomName, string[]>();
+    for (const s of [...spawns.slots].sort((a, b) => a.startAt - b.startAt)) {
+        const when = s.startAt <= tick ? 'now' : `in ${s.startAt - tick}`;
+        byBase.set(s.base, [...byBase.get(s.base) ?? [], `${s.role} ${when}`]);
+    }
+    return `spawning: ready ~t${spawns.readyAt} · ${[...byBase].map(([base, what]) => `${base} ${what.join(', ')}`).join(' · ')}`;
 }
 
 function formatPath(path: DeploymentRecord['path']): string {
@@ -223,8 +245,8 @@ export function plural(n: number, word: string): string {
     return `${n} ${word}${n === 1 ? '' : 's'}`;
 }
 
-/** `cmd.campaign.check`: the result, with the target's intel line (see `formatAttackIntel`). */
-export function formatCheck(c: Campaign, targetLine: string, tick: number): string {
+/** `cmd.campaign.check`: the result, with the target's intel line (see `formatAttackIntel`) and the spawning preview (see `previewSpawns`). */
+export function formatCheck(c: Campaign, targetLine: string, tick: number, spawnLines: readonly string[] = []): string {
     const check = c.check!;
     const lines = [`${c.id} ${c.targetRoom} led by ${c.leadBase}: destroy ${formatGoal(c.goal)}`, `  ${targetLine}`];
     lines.push(...formatTarget(c, tick).map(l => `  ${l.warn ? '! ' : ''}${l.text}`));
@@ -232,6 +254,7 @@ export function formatCheck(c: Campaign, targetLine: string, tick: number): stri
     if (last) {
         lines.push(`  ${last}`);
     }
+    lines.push(...spawnLines.map(l => `  ${l}`));
     const summary = check.problems.length === 0 ? 'ok' : plural(check.problems.length, 'problem');
     lines.push(`  plan: ${summary}${check.warnings.length > 0 ? `, ${plural(check.warnings.length, 'warning')}` : ''}`);
     lines.push(...check.problems.map(p => `  ✗ ${p}`));

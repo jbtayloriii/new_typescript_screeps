@@ -15,6 +15,7 @@ import { planTasks, TaskChanges } from "tasks/task_planning";
 import { EconomySummary, SpawnRequest, TaskContext, TaskMemory } from "tasks/types";
 import { planConstruction } from "./construction";
 import { decideLinkIntents } from "./links";
+import { helpsNow } from "campaigns/campaign_task";
 
 /**
  * Pure decision steps for one base's tick. `Base` applies the results to Memory and the game.
@@ -69,9 +70,10 @@ export function reconcileTasks(input: BaseTickInput): TaskChanges {
     }
     const assigned = Object.values(input.directives)
         .filter(d => d.status === 'active' && d.baseRoomName === input.home.name);
-    const led = Object.values(input.campaigns ?? {})
-        .filter(c => c.status === 'active' && c.leadBase === input.home.name);
-    const planned = planTasks({ ...input, tasks: kept, creepsByTask: byTask, directives: assigned, campaigns: led });
+    // Campaigns the base leads, or spawns creeps for.
+    const campaigns = Object.values(input.campaigns ?? {})
+        .filter(c => c.status === 'active' && (c.leadBase === input.home.name || helpsNow(c, input.home.name)));
+    const planned = planTasks({ ...input, tasks: kept, creepsByTask: byTask, directives: assigned, campaigns });
     return { remove: [...finished, ...planned.remove], create: planned.create };
 }
 
@@ -109,7 +111,17 @@ export function decideBaseIntents(input: BaseTickInput, opts: { report?: boolean
         taskName: upgrade.name,
         canTake: (c: MyCreepSnapshot) => (c.activeParts[WORK] ?? 0) > 0 && (c.activeParts[CARRY] ?? 0) > 0,
     };
-    const resolved = assignOrphans(grouped.orphans, grouped.byTask, requestsFor, fallback);
+    // Campaign creeps handed over by helper bases join their campaign's task here, memory intact.
+    const campaignTasks = new Map(tasks.flatMap(t => t.type === 'campaign' && !t.helper ? [[t.campaignId, t.name] as const] : []));
+    const joining = grouped.orphans.filter(c => c.memory.campaign !== undefined && campaignTasks.has(c.memory.campaign));
+    const byTaskWithJoined = new Map([...grouped.byTask].map(([name, creeps]) => [name, [...creeps]]));
+    for (const creep of joining) {
+        const taskName = campaignTasks.get(creep.memory.campaign!)!;
+        byTaskWithJoined.get(taskName)?.push({ ...creep, memory: { ...creep.memory, taskName } });
+        intents.push({ kind: 'setCreepMemory', creepName: creep.name, patch: { taskName } });
+    }
+    const orphans = grouped.orphans.filter(c => !joining.includes(c));
+    const resolved = assignOrphans(orphans, byTaskWithJoined, requestsFor, fallback);
     for (const { creep, patch } of resolved.assignments) {
         intents.push({ kind: 'setCreepMemory', creepName: creep.name, patch });
     }

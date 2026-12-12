@@ -13,7 +13,8 @@ import { meetingPos, RunContext } from "./kinds/runtime";
 import { scoutIntents, scoutsOf } from "./kinds/scout";
 import { needsScout } from "./target";
 import { Campaign, NodeRun, PlanNode, SAFE_MODE_NODE } from "./types";
-import { missingRoles, nodeCreeps, unitBody, unitCreeps } from "./units";
+import { exactBody, fixedBody } from "./spawning";
+import { nodeCreeps, unitBody } from "./units";
 
 /**
  * Creeps left from a deployment count towards the next one if they have this long to live when
@@ -38,13 +39,15 @@ function activeNode(c: Campaign): { node: PlanNode; run: NodeRun; held: boolean 
 }
 
 /**
- * Runs a campaign the base leads (docs/CAMPAIGNS.md, "How it runs"); `planCampaigns` decides what
- * runs, this turns it into spawns and creep intents.
+ * Runs a campaign in a base (docs/CAMPAIGNS.md, "How it runs"); `planCampaigns` decides what
+ * runs and who spawns what, this turns it into spawns and creep intents. The lead base's task does
+ * both; a helper base's task (`helper`) only spawns, and its creeps are handed to the lead base.
  *
- * Spawning: while the running node isn't formed, the creeps its units are missing (survivors of
- * earlier nodes and deployments count), at MISSION_PRIORITY.attack until one of them exists, then
- * at FORMING_SQUAD_PRIORITY. The scout step spawns a scout if the target needs one. Nothing spawns
- * while paused, or during a safe mode wait until SAFE_MODE_SPAWN_LEAD ticks of it are left.
+ * Spawning: the running node's spawn slots for this base whose start tick has come and whose
+ * creep hasn't started yet, at FORMING_SQUAD_PRIORITY (ahead of most of the economy, below
+ * miners, fillers, the first hauler and home defense), with this deployment's fixed bodies. The
+ * lead base also spawns the scout step's scout if the target needs one. Nothing spawns while
+ * paused, or during a safe mode wait until SAFE_MODE_SPAWN_LEAD ticks of it are left.
  *
  * Creeps: the running node's step decides for its units' creeps; the other units' creeps (and
  * everyone during a safe mode wait or a pause) wait at the meeting point. Between deployments,
@@ -63,31 +66,31 @@ export const campaignTask: TaskDefinition<CampaignTaskMemory> = {
                 return [];
             }
         }
-        const creeps = ctx.creeps.filter(cr => cr.memory.campaign === c.id);
         const requests: SpawnRequest[] = [];
-        if (active.node.kind === 'scout' && needsScout(c, ctx.world.tick) && scoutsOf(creeps).length === 0) {
+        const creeps = ctx.world.myCreeps.filter(cr => cr.memory.campaign === c.id);
+        if (!task.helper && active.node.kind === 'scout' && needsScout(c, ctx.world.tick) && scoutsOf(creeps).length === 0) {
             requests.push({ taskName: task.name, priority: MISSION_PRIORITY.attack, body: SCOUT_BODY, memory: { role: 'scout', campaign: c.id } });
         }
-        const forming = nodeCreeps(creeps, active.node).length > 0;
-        let n = 0;
-        for (const unit of active.node.units) {
-            const spec = c.units[unit];
-            if (!spec) {
-                continue;
-            }
-            for (const role of missingRoles(spec, unitCreeps(creeps, unit))) {
-                // Once one exists, the rest spawn ahead of most of the economy, so it doesn't age waiting.
-                const priority = (forming ? FORMING_SQUAD_PRIORITY : MISSION_PRIORITY.attack) - n;
-                requests.push({ taskName: task.name, priority, body: unitBody(role, spec.tough), memory: { role, campaign: c.id, unit } });
-                n++;
-            }
-        }
+        const started = new Set(creeps.map(cr => cr.memory.slot));
+        const due = (active.run.spawns?.slots ?? [])
+            .filter(slot => slot.base === ctx.home.name && slot.startAt <= ctx.world.tick && !started.has(slot.id));
+        due.forEach((slot, i) => {
+            const spec = c.units[slot.unit];
+            const body = c.deployment?.bodyEnergy !== undefined ? fixedBody(slot.role, spec?.tough, c.deployment.bodyEnergy) : null;
+            requests.push({
+                taskName: task.name,
+                priority: FORMING_SQUAD_PRIORITY - i,
+                body: body ? exactBody(body) : unitBody(slot.role, spec?.tough),
+                memory: { role: slot.role, campaign: c.id, unit: slot.unit, slot: slot.id },
+            });
+        });
         return requests;
     },
 
     decide(task, ctx) {
         const c = campaignOf(task, ctx);
-        if (!c) {
+        if (!c || task.helper) {
+            // A helper's creeps are handed to the lead base once they've spawned.
             return [];
         }
         const creeps = ctx.creeps.filter(cr => !cr.spawning);
@@ -120,9 +123,18 @@ export const campaignTask: TaskDefinition<CampaignTaskMemory> = {
         if (!c || c.status === 'done' || c.status === 'cancelled') {
             return true;
         }
+        if (task.helper) {
+            return ctx.creeps.length === 0 && !helpsNow(c, ctx.home.name);
+        }
         return c.status !== 'active' && ctx.creeps.length === 0;
     },
 };
+
+/** True if the base has spawn slots in the campaign's running (or interrupted) node. */
+export function helpsNow(c: Campaign, base: RoomName): boolean {
+    const active = c.status === 'active' ? activeNode(c) : undefined;
+    return (active?.run.spawns?.slots ?? []).some(s => s.base === base);
+}
 
 /** Scouts keep their place in the target room if a scout node said `stay`. */
 function stayingScouts(c: Campaign, creeps: readonly MyCreepSnapshot[]): Intent[] {

@@ -18,7 +18,7 @@ export interface PlanTasksInput {
     readonly intel: IntelMap;
     /** Active directives assigned to this base. */
     readonly directives: readonly Directive[];
-    /** Active campaigns this base leads. */
+    /** Active campaigns this base leads or spawns for. */
     readonly campaigns?: readonly Campaign[];
 }
 
@@ -49,7 +49,8 @@ export function findContainerTile(baseLayout: BaseMemory['baseLayout'], source: 
  * - Upgrade while the controller is mine; build while there are sites; repair always.
  * - A routine scout from RCL 2.
  * - One task per active directive assigned to the base; tasks whose directive ended are dropped.
- * - One campaign task per active campaign the base leads (it ends itself; see `campaignTask`).
+ * - One campaign task per active campaign the base leads, or spawns creeps for as a helper (they
+ *   end themselves; see `campaignTask`).
  *   (Choosing remote rooms is now the empire planner's job: see `directives/planning.ts`.)
  */
 export function planTasks(input: PlanTasksInput): TaskChanges {
@@ -101,7 +102,7 @@ export function planTasks(input: PlanTasksInput): TaskChanges {
     }
     for (const c of input.campaigns ?? []) {
         if (!tasks.some(t => t.type === 'campaign' && t.campaignId === c.id)) {
-            create.push({ type: 'campaign', campaignId: c.id });
+            create.push(c.leadBase === home.name ? { type: 'campaign', campaignId: c.id } : { type: 'campaign', campaignId: c.id, helper: true });
         }
     }
     return { remove, create };

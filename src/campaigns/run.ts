@@ -1,10 +1,11 @@
 import { IntelMap } from "intel/types";
 import { JournalEvent, JournalEventKind } from "journal/types";
-import { hostileSafeModeEnd } from "military/safe_mode";
+import { hostileSafeModeEnd, SAFE_MODE_SPAWN_LEAD } from "military/safe_mode";
 import { MyCreepSnapshot } from "snapshot/types";
 import { WorldSnapshot } from "snapshot/world";
 import { RUNTIMES } from "./kinds";
-import { RunContext } from "./kinds/runtime";
+import { meetingPos, RunContext } from "./kinds/runtime";
+import { CampaignBase, maintainSpawns } from "./spawning";
 import { resolveEdge, SAFE_MODE_WAIT } from "./plan";
 import { objectivesFor, objectivesLeft } from "./target";
 import { Campaign, Deployment, DeploymentEnd, DeploymentRecord, NodeRun, PlanNode, READY, RESUME, SAFE_MODE_NODE, StepKind } from "./types";
@@ -22,6 +23,16 @@ export interface CampaignChanges {
     readonly events: readonly JournalEvent[];
     /** Campaigns that met their goal, so the target can be looted. */
     readonly done: readonly Campaign[];
+    /** Creeps a helper base spawned, to hand to the campaign's lead base. */
+    readonly handoffs: readonly { readonly creepName: string; readonly baseRoomName: RoomName }[];
+}
+
+export interface CampaignPlanInput {
+    readonly world: WorldSnapshot;
+    readonly intel: IntelMap;
+    readonly campaigns: readonly Campaign[];
+    /** The bases that can spawn for campaigns. Without them, nothing is planned to spawn. */
+    readonly bases?: readonly CampaignBase[];
 }
 
 export function campaignEvent(c: Campaign, tick: number, kind: JournalEventKind, note: string): JournalEvent {
@@ -86,31 +97,51 @@ export function endEvent(c: Campaign, end: DeploymentEnd, reason: string, tick: 
  * 3. Paused: nothing else.
  * 4. Past MAX_DEPLOYMENT_TICKS: back to `ready`.
  * 5. The built-in safe mode wait: `resume` once the target's safe mode is off.
- * 6. The running node: `formed` once all its units' creeps exist; then its outcome, if any:
+ * 6. The running node: `formed` once all its units' creeps exist; until then, its spawn slots
+ *    (`maintainSpawns`: which base spawns each missing creep, and when). Then its outcome, if any:
  *    `safeMode` (a node sending units into the target, while it's in safe mode), `timeout`, or
  *    whatever its step's `advance` says. The outcome's edge fires: the next node starts, the
  *    safe mode wait starts (saving the node for `resume`), or the deployment ends.
+ * Creeps spawned by helper bases are handed to the lead base once they've spawned.
  */
-export function planCampaigns(input: { readonly world: WorldSnapshot; readonly intel: IntelMap; readonly campaigns: readonly Campaign[] }): CampaignChanges {
+export function planCampaigns(input: CampaignPlanInput): CampaignChanges {
     const updates: { id: string; patch: Partial<Campaign> }[] = [];
     const events: JournalEvent[] = [];
     const done: Campaign[] = [];
+    const handoffs: { creepName: string; baseRoomName: RoomName }[] = [];
     for (const c of input.campaigns) {
         if (c.status !== 'active' || !c.deployment) {
             continue;
         }
-        const result = runDeployment(c, c.deployment, campaignCreeps(input.world.myCreeps, c.id), input.world, input.intel);
+        const creeps = campaignCreeps(input.world.myCreeps, c.id);
+        const result = runDeployment(c, c.deployment, creeps, input);
         updates.push({ id: c.id, patch: result.patch });
         events.push(...result.events);
         if (result.patch.status === 'done') {
             done.push(c);
         }
+        handoffs.push(...creeps
+            .filter(cr => !cr.spawning && cr.memory.baseRoomName !== c.leadBase)
+            .map(cr => ({ creepName: cr.name, baseRoomName: c.leadBase })));
     }
-    return { updates, events, done };
+    return { updates, events, done, handoffs };
 }
 
-function runDeployment(c: Campaign, before: Deployment, creeps: readonly MyCreepSnapshot[], world: WorldSnapshot, intel: IntelMap):
+/** The node run with its spawn slots brought up to date, or dropped once it's formed. */
+function withSpawns(c: Campaign, d: Deployment, node: PlanNode, run: NodeRun, creeps: readonly MyCreepSnapshot[], input: CampaignPlanInput):
+    { run: NodeRun; nextSlot?: number } {
+    if (run.formed || node.units.length === 0 || !input.bases || d.bodyEnergy === undefined) {
+        return { run: run.spawns ? { ...run, spawns: undefined } : run };
+    }
+    const { spawns, nextSlot } = maintainSpawns(c, node, run.spawns, d.nextSlot ?? 1, {
+        world: input.world, intel: input.intel, bases: input.bases, creeps, meetRoom: meetingPos(c).roomName, bodyEnergy: d.bodyEnergy,
+    });
+    return { run: { ...run, spawns }, nextSlot };
+}
+
+function runDeployment(c: Campaign, before: Deployment, creeps: readonly MyCreepSnapshot[], input: CampaignPlanInput):
     { patch: Partial<Campaign>; events: JournalEvent[] } {
+    const { world, intel } = input;
     const tick = world.tick;
     const events: JournalEvent[] = [];
     const names = creeps.map(cr => cr.name);
@@ -122,6 +153,11 @@ function runDeployment(c: Campaign, before: Deployment, creeps: readonly MyCreep
         spawned: before.spawned + names.filter(n => !known.has(n)).length,
         lost: before.lost + before.creeps.filter(n => !alive.has(n)).length,
     };
+    // Bodies are fixed for the deployment: what the lead base can build when it starts.
+    const lead = input.bases?.find(b => b.roomName === c.leadBase);
+    if (d.bodyEnergy === undefined && lead) {
+        d = { ...d, bodyEnergy: lead.energyCapacity };
+    }
     const end = (how: DeploymentEnd, reason: string, deployment: Deployment = d) => {
         const current = { ...c, deployment };
         events.push(endEvent(current, how, reason, tick));
@@ -143,6 +179,12 @@ function runDeployment(c: Campaign, before: Deployment, creeps: readonly MyCreep
     const run = d.running;
     if (run.id === SAFE_MODE_NODE) {
         if (safeModeEnd !== undefined) {
+            // The interrupted node's creeps spawn in time to be there when safe mode ends.
+            const held = d.interrupted && c.plan.nodes.find(n => n.id === d.interrupted!.id);
+            if (held && d.interrupted && safeModeEnd - tick <= SAFE_MODE_SPAWN_LEAD) {
+                const kept = withSpawns(c, d, held, d.interrupted, creeps, input);
+                d = { ...d, interrupted: kept.run, ...(kept.nextSlot !== undefined ? { nextSlot: kept.nextSlot } : {}) };
+            }
             return { patch: { deployment: d }, events };
         }
         const resumed = d.interrupted;
@@ -166,6 +208,11 @@ function runDeployment(c: Campaign, before: Deployment, creeps: readonly MyCreep
         return end('ready', node ? `${node.kind} steps can't run yet` : `node ${run.id} is gone`);
     }
     let current: NodeRun = !run.formed && isNodeComplete(c, node, creeps) ? { ...run, formed: true } : run;
+    const spawning = withSpawns(c, d, node, current, creeps, input);
+    current = spawning.run;
+    if (spawning.nextSlot !== undefined) {
+        d = { ...d, nextSlot: spawning.nextSlot };
+    }
     const ctx: RunContext = { world, intel, creeps };
     let outcome: string | undefined;
     let note: string | undefined;

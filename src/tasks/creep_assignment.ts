@@ -105,7 +105,7 @@ export function assignOrphans(
 
 /** The memory change that moves a creep to a task, resetting its state for the new task. */
 export function assignmentPatch(taskName: string): Partial<CreepMemory> {
-    return { taskName, state: undefined, targetId: undefined, role: undefined, targetRoom: undefined, campaign: undefined, unit: undefined };
+    return { taskName, state: undefined, targetId: undefined, role: undefined, targetRoom: undefined, campaign: undefined, unit: undefined, slot: undefined };
 }
 
 /** Walks the creep to the closest spawn in its base and recycles it there. */

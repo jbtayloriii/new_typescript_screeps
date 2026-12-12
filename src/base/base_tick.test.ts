@@ -4,6 +4,7 @@ import { aRoom, energy, RoomSnapshotBuilder } from 'testing/builders/room_snapsh
 import { worldOf } from 'testing/builders/world';
 import { TaskMemory } from 'tasks/types';
 import { Intent } from 'intents/types';
+import { aCampaign, campaignMemory, deployedAt } from 'testing/builders/campaign';
 
 function baseMemory(): BaseMemory {
     // Planned recently with nothing new unlocked, so construction stays quiet.
@@ -128,3 +129,27 @@ describe('directives in the base tick', () => {
     });
 });
 
+
+describe('campaigns in the base tick', () => {
+    const slots = { plannedAt: 100, readyAt: 400, slots: [{ id: '1', unit: 'main', role: 'melee' as const, base: 'W2N2', startAt: 120 }] };
+    const c = deployedAt(aCampaign(), { id: 'group', spawns: slots }, 100, { bodyEnergy: 1300 });
+
+    test('the lead base gets the campaign task; a base with slots gets a helper task; others nothing', () => {
+        const at = (roomName: RoomName) => {
+            const home = aRoom(roomName).withTick(150).withRcl(3).withSpawn(10, 10).build();
+            return reconcileTasks({ world: worldOf([home]), home, baseMemory: baseMemory(), tasks: [], creeps: [], intel: {}, directives: {}, campaigns: { c1: c } }).create;
+        };
+        expect(at('W1N1')).toContainEqual({ type: 'campaign', campaignId: 'c1' });
+        expect(at('W2N2')).toContainEqual({ type: 'campaign', campaignId: 'c1', helper: true });
+        expect(at('W3N3')).not.toContainEqual(expect.objectContaining({ type: 'campaign' }));
+    });
+
+    test("a creep handed over by a helper joins the lead's campaign task, keeping its campaign memory", () => {
+        const task = { name: 'W1N1_campaign_1', roomName: 'W1N1', type: 'campaign', campaignId: 'c1' } as TaskMemory;
+        const i = input(aRoom().withRcl(3).withEnergy(300, 300).withSpawn(10, 10)
+            .withMyCreep('m1', 20, 20, { memory: { ...campaignMemory('melee', 'main', ''), slot: '1' } }), [task]);
+        const plan = decideBaseIntents({ ...i, campaigns: { c1: c } });
+        expect(plan.intents).toContainEqual({ kind: 'setCreepMemory', creepName: 'm1', patch: { taskName: 'W1N1_campaign_1' } });
+        expect(plan.intents).not.toContainEqual(expect.objectContaining({ kind: 'recycle' }));
+    });
+});

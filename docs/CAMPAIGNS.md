@@ -1,8 +1,8 @@
 # Campaigns — design sketch
 
-Status: steps 1–3 of "Suggested order" built (2026-12-09 and 2026-12-10): campaigns can be
-planned, checked, shown and deployed from one base, with `scout`, `group`, `attack` and `wait`
-steps, and `cmd.attack` is now an assault campaign. The rest is design. A rethink of attacks: [ATTACKS.md](ATTACKS.md) Phase 1
+Status: steps 1–4 of "Suggested order" built (2026-12-09 to 2026-12-11): campaigns can be
+planned, checked, shown and deployed, spawning from several bases, with `scout`, `group`,
+`attack` and `wait` steps, and `cmd.attack` is now an assault campaign. The rest is design. A rethink of attacks: [ATTACKS.md](ATTACKS.md) Phase 1
 (intel) is built and stays; its phases 2–5 become pieces of campaigns (see "How ATTACKS.md fits").
 
 ## Goals
@@ -585,8 +585,32 @@ console ──► Memory.campaigns ──► planCampaigns (pure, empire) ──
    - Added `pause` and `resume`; the pause doesn't count towards time limits.
    - Attack directives keep running if any were made before; `defend` and `escort` still use the
      squad task. Removing the attack mission from the squad task is cleanup for later.
-4. **Several bases**: `allocateSpawns`, arriving together, helper tasks and handoff, `bases` and
-   the checks for them.
+4. ✅ **Several bases** (2026-12-11, [campaigns/spawning.ts](../src/campaigns/spawning.ts)):
+   `allocateSpawns`, arriving together, helper tasks and handoff, `bases` and the checks for them.
+   **Different from planned:**
+   - The plan is stored as **spawn slots** on the running node (`NodeRun.spawns`: unit, role,
+     base, start tick); each creep carries its slot in `memory.slot`, so a slot is done once its
+     creep exists. Slots are planned again only when the missing creeps change (one died while
+     forming), a slot is 100 ticks past its start (`LATE_GRACE`), or its base stopped qualifying;
+     not whenever another base would now be a little sooner.
+   - Bodies are fixed at the lead base's energy capacity **when the deployment starts**
+     (`bodyEnergy`), not at `check`, and can't be set by hand yet. `check` shows them, and a
+     role the lead base can't build is a problem.
+   - The models are rough: travel is 50 ticks a room on the route (25 inside the meeting room),
+     and a base refills its whole capacity in 100 ticks; no filler counts or stats yet.
+   - The helper share is kept by booking a helper's spawn for twice the spawn time in the
+     allocation, not by measuring what it actually gave.
+   - A hand-set `bases` list skips the distance and storage rules; under attack, no route, no
+     spawns or too little capacity still leave a base out.
+   - Every campaign request is at the forming priority (88, falling by one per slot), replacing
+     step 3's attack priority until one creep exists. That keeps them below first miner,
+     harvesters, fillers, first hauler, home defense and extra haulers in every base.
+   - During a safe mode wait, the interrupted node's slots are planned in the last 300 ticks
+     (`SAFE_MODE_SPAWN_LEAD`), so its units are ready when it resumes.
+   - Handed-over creeps join the lead's campaign task in the base tick, before orphans are
+     assigned, keeping their memory.
+   - Still only the running node spawns: spawning ahead for later nodes needs the estimates
+     (step 7). No boosts.
 5. **`dismantle`** and the dismantler role.
 6. **`starve`**.
 7. **Checks against intel, and the dry-run timeline.**

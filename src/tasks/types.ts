@@ -89,6 +89,8 @@ export interface SquadTaskMemory extends TaskMemoryBase {
 export interface CampaignTaskMemory extends TaskMemoryBase {
     readonly type: 'campaign';
     readonly campaignId: string;
+    /** A helper base's task: it only spawns its share, and hands the creeps to the lead base. */
+    readonly helper?: boolean;
 }
 
 export interface UpgradeTaskMemory extends TaskMemoryBase {

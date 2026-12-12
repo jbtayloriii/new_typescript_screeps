@@ -4,6 +4,8 @@ import { campaignPanel, campaignPanelsIn, roomsWithCampaignPanels } from './pane
 import { runCheck } from './plan';
 import { fromTemplate } from './templates';
 import { Campaign } from './types';
+import { aCampaign, deployedAt } from 'testing/builders/campaign';
+import { formatSpawns } from './format';
 
 function campaign(overrides: Partial<Campaign> = {}): Campaign {
     const { plan, units } = fromTemplate('drain', undefined, 0);
@@ -60,5 +62,28 @@ describe('which rooms show which panels', () => {
         expect(campaignPanelsIn(shown, 'W1N1', 500).map(p => p.title)).toEqual(['c1 drain → W3N3 · draft · tick 500']);
         expect(campaignPanelsIn(shown, 'W1N1', 600)).toEqual([]);
         expect([...roomsWithCampaignPanels(shown, 500)]).toEqual(['W1N1', 'W3N3']);
+    });
+});
+
+describe('formatSpawns', () => {
+    const slots = {
+        plannedAt: 100, readyAt: 400, slots: [
+            { id: '2', unit: 'main', role: 'melee' as const, base: 'W2N1', startAt: 200 },
+            { id: '1', unit: 'main', role: 'healer' as const, base: 'W1N1', startAt: 100 },
+            { id: '3', unit: 'main', role: 'melee' as const, base: 'W1N1', startAt: 190 },
+        ],
+    };
+
+    test("the running node's slots, by base, in the deployment lines and so the panel", () => {
+        const c = deployedAt(aCampaign(), { id: 'group', spawns: slots }, 100);
+        const line = 'spawning: ready ~t400 · W1N1 healer now, melee in 40 · W2N1 melee in 50';
+        expect(formatSpawns(c, 150)).toBe(line);
+        expect(campaignPanel(c, 150).rows.map(r => r.text)).toContain(line);
+        expect(formatSpawns(deployedAt(aCampaign(), { id: 'group' }, 100), 150)).toBeUndefined();
+    });
+
+    test("during the safe mode wait, the interrupted node's", () => {
+        const c = deployedAt(aCampaign(), { id: '(safe mode)' }, 100, { interrupted: { id: 'attack', startedAt: 90, spawns: slots } });
+        expect(formatSpawns(c, 300)).toBe('spawning: ready ~t400 · W1N1 healer now, melee now · W2N1 melee now');
     });
 });

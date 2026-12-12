@@ -5,6 +5,7 @@ import { recordEvent } from "journal/journal";
 import { MAX_SQUAD_SIZE, squadComposition } from "military/squads";
 import { isValidRoomName, roomLinearDistance } from "utils/room_names";
 import { VISUALS_DURATION } from "visuals/settings";
+import { WorldSnapshot } from "snapshot/world";
 import { formatCampaign, formatCampaignLine, formatCheck, formatNodeKind, formatUnit } from "./format";
 import { runCheck } from "./plan";
 import { isStepKind, outcomesOf, STEP_KIND_NAMES, STEP_KINDS } from "./steps";
@@ -12,7 +13,8 @@ import { CampaignStore } from "./store";
 import { needsScout } from "./target";
 import { campaignEvent, endDeployment, endEvent, startDeployment } from "./run";
 import { fromTemplate, isTemplateName, TEMPLATE_NAMES } from "./templates";
-import { Campaign, CampaignGoal, PlanNode, READY, RESUME, StepParams, UNIT_ROLES, UnitSpec } from "./types";
+import { CampaignBase, previewSpawns } from "./spawning";
+import { Campaign, CampaignCheck, CampaignGoal, PlanNode, READY, RESUME, StepParams, UNIT_ROLES, UnitSpec } from "./types";
 
 /** Most creeps in one unit. */
 export const MAX_UNIT_CREEPS = 10;
@@ -52,6 +54,12 @@ export interface CampaignCommands {
     /** `cmd.attack`: an assault campaign, checked and started in one go. */
     attack(room: RoomName, opts?: { base?: RoomName; size?: number }): string;
     visuals(id: string, room?: RoomName | 'off'): string;
+}
+
+/** What the spawning checks need: this tick's world, and the bases that could spawn (`Headquarters.campaignBases`). */
+export interface CampaignWorld {
+    readonly world: WorldSnapshot;
+    readonly bases: readonly CampaignBase[];
 }
 
 export const CAMPAIGN_HELP = `Campaigns (docs/CAMPAIGNS.md). Plan, check, then deploy:
@@ -156,8 +164,19 @@ function parseNode(nodeId: string, kind: string, opts: NodeOptions): PlanNode | 
  * campaign a draft again, until `check` passes. Plan problems are left to `check`, so nodes and
  * units can be added in any order; only typos in a single argument are refused straight away.
  */
-export function createCampaignCommands(getMemory: () => Memory, getTick: () => number): CampaignCommands {
+export function createCampaignCommands(getMemory: () => Memory, getTick: () => number, getWorld?: () => CampaignWorld): CampaignCommands {
     const store = () => new CampaignStore(getMemory());
+
+    /** The plan's checks, and with a world, the spawning checks; with the lines to show for spawning. */
+    function fullCheck(c: Campaign, tick: number): { check: CampaignCheck; spawnLines: string[] } {
+        const check = runCheck(c, tick);
+        if (!getWorld) {
+            return { check, spawnLines: [] };
+        }
+        const { world, bases } = getWorld();
+        const preview = previewSpawns(c, { world, intel: getMemory().intel, bases });
+        return { check: { ...check, problems: [...check.problems, ...preview.problems] }, spawnLines: preview.lines };
+    }
 
     /** Applies an edit to a campaign that can still be edited, and makes it a draft. */
     function edit(id: string, change: (c: Campaign) => Partial<Campaign> | string, describe: string | ((c: Campaign) => string)): string {
@@ -334,11 +353,11 @@ export function createCampaignCommands(getMemory: () => Memory, getTick: () => n
             if (c.status === 'done' || c.status === 'cancelled') {
                 return `${id} is ${c.status}.`;
             }
-            const check = runCheck(c, getTick());
+            const { check, spawnLines } = fullCheck(c, getTick());
             const status = c.status === 'active' ? 'active' : check.problems.length === 0 ? 'ready' : 'draft';
             const updated = store().update(id, { check, status })!;
             const memory = getMemory();
-            return formatCheck(updated, formatAttackIntel(memory.intel[c.targetRoom], getTick()), getTick());
+            return formatCheck(updated, formatAttackIntel(memory.intel[c.targetRoom], getTick()), getTick(), spawnLines);
         },
 
         scout(id, opts = {}) {
@@ -396,10 +415,10 @@ export function createCampaignCommands(getMemory: () => Memory, getTick: () => n
                 return `${id}: its lead base ${c.leadBase} isn't a base any more.`;
             }
             const tick = getTick();
-            const check = runCheck(c, tick);
+            const { check, spawnLines } = fullCheck(c, tick);
             if (check.problems.length > 0) {
                 const updated = store().update(id, { check, status: 'draft' })!;
-                return formatCheck(updated, formatAttackIntel(memory.intel[c.targetRoom], tick), tick);
+                return formatCheck(updated, formatAttackIntel(memory.intel[c.targetRoom], tick), tick, spawnLines);
             }
             // Creeps left from the last deployment count towards the units.
             const survivors = Object.entries(memory.creeps ?? {}).filter(([, m]) => m.campaign === id).map(([name]) => name);

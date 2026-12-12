@@ -15,6 +15,7 @@ import { campaignPanelsIn, roomsWithCampaignPanels } from "campaigns/panel";
 import { campaignMarkers, isDisplayed } from "campaigns/markers";
 import { refreshCampaignTargets } from "campaigns/target";
 import { planCampaigns } from "campaigns/run";
+import { CampaignBase } from "campaigns/spawning";
 import { layoutHud } from "visuals/layout";
 import { renderCommands } from "visuals/render";
 import { DestroyedEvent, hostileSafeModeEvents, recordEvent, structuresLostEvents } from "journal/journal";
@@ -76,7 +77,7 @@ export class Headquarters {
     // Campaigns keep their own record of their targets: objectives, the breach, the way in.
     const campaigns = new CampaignStore(Memory);
     refreshCampaignTargets(campaigns, world, Memory.intel);
-    this.runCampaigns(world, campaigns);
+    const campaignHandoffs = this.runCampaigns(world, campaigns);
 
     // Empire-level goals: flags, finishing, base assignment and automatic remote mining.
     const store = new DirectiveStore(Memory);
@@ -97,10 +98,11 @@ export class Headquarters {
       console.log(`Visuals off in ${roomName} (expired).`);
     }
     new CampaignStore(Memory).prune(world.tick);
-    const handoffs = new Map(changes.handoffs.map(h => [h.creepName, h.baseRoomName]));
+    const allHandoffs = [...changes.handoffs, ...campaignHandoffs];
+    const handoffs = new Map(allHandoffs.map(h => [h.creepName, h.baseRoomName]));
     executeIntents([
       ...changes.intents,
-      ...changes.handoffs.map((h): Intent =>
+      ...allHandoffs.map((h): Intent =>
         ({ kind: 'setCreepMemory', creepName: h.creepName, patch: { baseRoomName: h.baseRoomName, taskName: '' } })),
     ]);
     // Apply handoffs to this tick's creep list too, so the old base doesn't treat them as orphans.
@@ -115,9 +117,15 @@ export class Headquarters {
     this.drawCampaignPanels(world);
   }
 
-  /** Advances the campaigns' deployments (see `planCampaigns`); a campaign that met its goal leaves its target to loot. */
-  private runCampaigns(world: WorldSnapshot, campaigns: CampaignStore): void {
-    const changes = planCampaigns({ world, intel: Memory.intel, campaigns: campaigns.all() });
+  /**
+   * Advances the campaigns' deployments (see `planCampaigns`); a campaign that met its goal leaves
+   * its target to loot. Returns the helper bases' creeps to hand to lead bases.
+   */
+  private runCampaigns(world: WorldSnapshot, campaigns: CampaignStore): readonly { creepName: string; baseRoomName: RoomName }[] {
+    if (!campaigns.all().some(c => c.status === 'active')) {
+      return [];
+    }
+    const changes = planCampaigns({ world, intel: Memory.intel, campaigns: campaigns.all(), bases: this.campaignBases(world) });
     for (const { id, patch } of changes.updates) {
       campaigns.update(id, patch);
     }
@@ -136,6 +144,22 @@ export class Headquarters {
           reason: `${loot} energy left after campaign ${c.id}` }, world.tick);
       }
     }
+    return changes.handoffs;
+  }
+
+  /** The bases as campaigns see them: what they can spawn, and how busy their spawns are. */
+  public campaignBases(world: WorldSnapshot): CampaignBase[] {
+    return this.summarizeBases(world).map(b => {
+      const room = world.getRoom(b.roomName);
+      const spawns = room ? getMyStructures(room, STRUCTURE_SPAWN) : [];
+      return {
+        roomName: b.roomName,
+        energyCapacity: b.energyCapacity,
+        storageEnergy: b.storageEnergy,
+        underAttack: b.underAttack,
+        spawnBusy: spawns.map(s => s.spawningCreep?.remainingTime ?? 0),
+      };
+    });
   }
 
   /**

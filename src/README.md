@@ -211,11 +211,24 @@ The empire is split into these pieces:
     the breach in order, then the objectives (dismantlers only structures), retreats to the
     meeting point below 40% health (with a healer) and goes back at 90%, fails when its units are
     gone or after 3 retreats without progress; `wait` holds at the meeting point.
+  - **Spawning** ([campaigns/spawning.ts](campaigns/spawning.ts), pure): until the running node
+    is formed, its missing creeps get spawn slots: which base spawns each, and from when. Bodies
+    are fixed at the lead base's energy capacity when the deployment starts. Helpers (`bases:
+    'auto'`): bases within 300 ticks of the meeting point (50 a room, avoiding other players'
+    rooms), not under attack, with 20k+ in storage and the capacity for a body; a hand-set list
+    skips the distance and storage rules. `allocateSpawns` puts each creep, longest first, where
+    it would arrive first (spawn free, energy refilled, 3 ticks a part, travel; a helper's spawn
+    is booked twice as long, so it gives at most half its time), then moves starts later so all
+    arrive together. Slots are planned again when the missing creeps change, one is 100 ticks
+    late, or its base stopped qualifying. `check` shows the bodies, each base's share, the ready
+    time and why bases were left out, and fails if the lead can't build a body.
   - **Campaign task** ([campaigns/campaign_task.ts](campaigns/campaign_task.ts)), one per active
-    campaign in its lead base: spawns the running node's missing creeps (memory `campaign` and
-    `unit`) until it's formed, at priority 20, then 88 once one exists; runs the step's `decide`;
-    other creeps wait at the meeting point. Between deployments, creeps wait at home (they count
-    if it's started again) or are recycled under 600 ticks to live.
+    campaign in its lead base, and a spawn-only helper task in each base with slots: requests the
+    base's slots once due (memory `campaign`, `unit`, `slot`) at priority 88, below the economy's
+    first creeps and home defense; runs the step's `decide`; other creeps wait at the meeting
+    point. Spawned helper creeps are handed to the lead base and join its task. Between
+    deployments, creeps wait at home (they count if it's started again) or are recycled under 600
+    ticks to live.
   - **Target record** ([campaigns/target.ts](campaigns/target.ts)): while the target is visible
     (at most every 25 ticks), each campaign records its objectives (new ones added, missing ones
     marked destroyed), towers, the breach and the drain tiles (just inside the entrance, farthest

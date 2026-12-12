@@ -16,7 +16,10 @@ console.log(`---Full object reset at ${Game.time}---`);
 MemoryUtil.initializeMemory();
 
 const globalHq = Headquarters.initialize();
-const campaignCommands = createCampaignCommands(() => Memory, () => Game.time);
+const campaignCommands = createCampaignCommands(() => Memory, () => Game.time, () => {
+  const world = createWorldSnapshot();
+  return { world, bases: globalHq.campaignBases(world) };
+});
 
 // Console commands, e.g. cmd.claim('W2N3') or cmd.visuals('W1N1'). See cmd.help().
 (global as unknown as { cmd: unknown }).cmd = {

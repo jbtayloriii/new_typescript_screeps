@@ -140,6 +140,26 @@ export interface TargetRecord {
 /** Step state: plain JSON, each kind its own shape (see `campaigns/kinds/`). */
 export type StepState = { readonly [key: string]: number | boolean | string | undefined };
 
+/** One creep still to spawn for a node: which unit and role, the base, and when it starts. */
+export interface SpawnSlot {
+    /** Unique within the campaign; the creep carries it in `memory.slot`. */
+    readonly id: string;
+    readonly unit: string;
+    readonly role: UnitRole;
+    readonly base: RoomName;
+    /** The tick its spawn request is queued, so the unit arrives together (see `allocateSpawns`). */
+    readonly startAt: number;
+}
+
+/** Who spawns what for a node, until its units are formed. */
+export interface SpawnAllocation {
+    readonly plannedAt: number;
+    /** When the last creep should reach the meeting point. */
+    readonly readyAt: number;
+    /** The creeps not yet spawning. */
+    readonly slots: readonly SpawnSlot[];
+}
+
 /** A node while it runs (or waits for `resume`). */
 export interface NodeRun {
     /** The node's id, or SAFE_MODE_NODE for the built-in wait for safe mode to end. */
@@ -151,6 +171,8 @@ export interface NodeRun {
      */
     readonly formed?: boolean;
     readonly state?: StepState;
+    /** Until formed: who spawns its missing creeps, and when. */
+    readonly spawns?: SpawnAllocation;
 }
 
 /** One node that ran, and how it ended. */
@@ -180,6 +202,13 @@ export interface Deployment {
     readonly objectivesAtStart?: number;
     /** Set by `cmd.campaign.pause`: nothing advances or spawns, units wait at the meeting point. */
     readonly pausedAt?: number;
+    /**
+     * The energy every creep's body is built for: the lead base's capacity when the deployment
+     * started. Every base builds the same bodies, and only spawns those it can afford.
+     */
+    readonly bodyEnergy?: number;
+    /** The next spawn slot id. */
+    readonly nextSlot?: number;
 }
 
 /** A finished deployment, kept in the campaign's history. */
