@@ -167,16 +167,15 @@ describe('cmd.campaign.check', () => {
         expect(cmd.start('c1')).toContain('→ fix the problems');
     });
 
-    test('the doc\'s drain-before-siege example checks clean, but for steps that can\'t run yet', () => {
+    test('the doc\'s drain-before-siege example checks clean', () => {
         const { cmd, memory } = setup();
         cmd.new('W3N3', { template: 'siege' });
         cmd.unit('c1', 'bait', { healer: 2 });
         cmd.node('c1', 'drain', 'starve', { units: ['bait'], next: { stalled: 'group', ignored: 'group', failed: 'group' }, after: 'scout' });
         cmd.node('c1', 'group', 'group', { units: ['main', 'bait'] });
         const out = cmd.check('c1');
-        expect(out).toContain('plan: 1 problem');
-        expect(out.split('\n').filter(l => l.includes('✗')).every(l => l.includes('can\'t run yet'))).toBe(true);
-        expect(memory.campaigns.c1.status).toBe('draft');
+        expect(out).toContain('plan: ok');
+        expect(memory.campaigns.c1.status).toBe('ready');
     });
 });
 
@@ -301,10 +300,11 @@ describe('cmd.campaign.start, pause, resume, abort', () => {
         expect(cmd.unit('c1', 'main', { melee: 3 })).toBe('c1 is deployed: abort it before editing.');
     });
 
-    test("start refuses a plan with problems, and steps that can't run yet", () => {
+    test('start refuses a plan with problems', () => {
         const { cmd, memory } = setup();
         cmd.new('W3N3', { template: 'drain' });
-        expect(cmd.start('c1')).toContain('✗ node drain: starve steps can\'t run yet');
+        cmd.removeUnit('c1', 'bait');
+        expect(cmd.start('c1')).toContain('✗ node drain: unit bait isn\'t defined');
         expect(memory.campaigns.c1.status).toBe('draft');
     });
 

@@ -29,3 +29,10 @@ export function roomLinearDistance(a: RoomName, b: RoomName): number {
     }
     return Math.max(Math.abs(ca.x - cb.x), Math.abs(ca.y - cb.y));
 }
+
+/** The room name at world coordinates (the inverse of `roomCoords`). */
+export function roomNameAt(x: number, y: number): RoomName {
+    const we = x >= 0 ? `E${x}` : `W${-x - 1}`;
+    const ns = y >= 0 ? `S${y}` : `N${-y - 1}`;
+    return `${we}${ns}`;
+}

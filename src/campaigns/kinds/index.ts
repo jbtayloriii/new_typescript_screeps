@@ -4,13 +4,15 @@ import { dismantleStep } from "./dismantle";
 import { groupStep } from "./group";
 import { StepRuntime } from "./runtime";
 import { scoutStep } from "./scout";
+import { starveStep } from "./starve";
 import { waitStep } from "./wait";
 
-/** The step kinds that can run. `starve` comes later (see `STEP_KINDS[kind].notYet`). */
+/** How each step kind runs. */
 export const RUNTIMES: Partial<Record<StepKind, StepRuntime>> = {
     scout: scoutStep,
     group: groupStep,
     attack: attackStep,
     dismantle: dismantleStep,
+    starve: starveStep,
     wait: waitStep,
 };

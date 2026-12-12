@@ -17,8 +17,6 @@ export interface StepInfo {
     readonly expects?: readonly UnitRole[];
     /** One line for the console. */
     readonly description: string;
-    /** Set for kinds that can't run yet: which step of docs/CAMPAIGNS.md "Suggested order" adds them. */
-    readonly notYet?: string;
 }
 
 /** Outcomes every node can have. */
@@ -44,8 +42,7 @@ export const STEP_KINDS: { readonly [K in StepKind]: StepInfo } = {
     starve: {
         outcomes: ['stalled', 'ignored'], units: 'required', params: { emptyBelow: 'number', window: 'number' }, meetsGoal: false,
         expects: ['healer'],
-        description: 'draw tower fire from the room edge until the towers run dry',
-        notYet: 'step 6',
+        description: 'draw tower fire from the room edge until the towers run dry (emptyBelow: 100, window: 300 ticks)',
     },
     wait: {
         outcomes: [], units: 'optional', params: { ticks: 'number', untilTick: 'number', untilSafeModeEnds: 'boolean' }, meetsGoal: false,

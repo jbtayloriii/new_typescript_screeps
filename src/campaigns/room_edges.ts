@@ -1,5 +1,5 @@
 import { TerrainView } from "snapshot/world";
-import { roomCoords } from "utils/room_names";
+import { roomCoords, roomNameAt } from "utils/room_names";
 import { RoomSide } from "./types";
 
 export const ROOM_SIDES: readonly RoomSide[] = ['top', 'right', 'bottom', 'left'];
@@ -56,4 +56,35 @@ export function exitTiles(terrain: TerrainView, side: RoomSide): { x: number; y:
 
 export function isEdgeTile(x: number, y: number): boolean {
     return x === 0 || y === 0 || x === 49 || y === 49;
+}
+
+const OPPOSITE: { readonly [S in RoomSide]: RoomSide } = { top: 'bottom', bottom: 'top', left: 'right', right: 'left' };
+
+/** The neighbouring room on `side` of `room`. */
+export function roomOnSide(room: RoomName, side: RoomSide): RoomName | undefined {
+    const c = roomCoords(room);
+    if (!c) {
+        return undefined;
+    }
+    const dx = side === 'right' ? 1 : side === 'left' ? -1 : 0;
+    const dy = side === 'bottom' ? 1 : side === 'top' ? -1 : 0;
+    return roomNameAt(c.x + dx, c.y + dy);
+}
+
+/**
+ * The tile just across the border from a tile one in from `side`: in the neighbouring room, one
+ * in from the facing side. Two moves apart (through the exit tiles), and out of the room's towers' reach.
+ */
+export function acrossBorder(room: RoomName, side: RoomSide, tile: { x: number; y: number }): { x: number; y: number; roomName: RoomName } | undefined {
+    const neighbour = roomOnSide(room, side);
+    if (!neighbour) {
+        return undefined;
+    }
+    const along = side === 'top' || side === 'bottom' ? tile.x : tile.y;
+    return { ...tileFromSide(OPPOSITE[side], 1, along), roomName: neighbour };
+}
+
+/** The side a tile is one in from (the first, for corners), if any. */
+export function sideOfTile(x: number, y: number): RoomSide | undefined {
+    return ROOM_SIDES.find(side => depthFromSide(side, x, y) === 1);
 }

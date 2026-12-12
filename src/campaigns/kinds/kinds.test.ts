@@ -10,6 +10,9 @@ import { dismantleStep, dismantleTarget, GUARD_RANGE } from './dismantle';
 import { groupStep } from './group';
 import { RunContext } from './runtime';
 import { scoutStep } from './scout';
+import {
+    DEFAULT_WINDOW, drainSurvival, IGNORE_AFTER, restPost, starveStep, StarveState, STEP_TICKS,
+} from './starve';
 import { waitStep } from './wait';
 
 const TICK = 1000;
@@ -176,6 +179,90 @@ describe('dismantle', () => {
         const far = ctx(room(GUARD_RANGE + 10));
         expect(dismantleStep.decide(DISMANTLE, run, siege(withBreach()), creepsOf(far), far))
             .toContainEqual({ kind: 'attack', creepName: 'm1', targetId: 'ramp' });
+    });
+});
+
+describe('starve', () => {
+    const STARVE: PlanNode = { id: 'drain', kind: 'starve', units: ['bait'] };
+    const drain = (towers = [{ x: 25, y: 25, energy: 1000 }]): Campaign => ({
+        ...aCampaign({ target: aTargetRecord(TICK, { towers, drainTiles: [{ x: 1, y: 20 }, { x: 1, y: 22 }] }) }),
+        units: { bait: { healer: 2 } },
+    });
+    const bait = (name: string, x: number, hits = 300, room = 'W3N1') => ({ name, x, hits, room });
+    /** The target room with a tower (energy given), the bait creeps in it or outside it (W4N1). */
+    function scene(towerEnergy: number[], creeps: ReturnType<typeof bait>[]) {
+        const inside = aRoom('W3N1');
+        towerEnergy.forEach((energy, i) => inside.withTower(25 + i, 25, { owner: 'other', energy }));
+        const outside = aRoom('W4N1');
+        for (const cr of creeps) {
+            (cr.room === 'W3N1' ? inside : outside).withMyCreep(cr.name, cr.x, 20, {
+                hits: cr.hits, hitsMax: 300, activeParts: { [HEAL]: 1, [MOVE]: 1 }, memory: campaignMemory('healer', 'bait'),
+            });
+        }
+        return ctx(inside.build(), outside.build());
+    }
+    const run = (state?: Partial<StarveState>): NodeRun =>
+        ({ id: 'drain', startedAt: 900, formed: true, ...(state ? { state: { resting: '', exposed: 0, fired: false, ...state } } : {}) });
+
+    test('waits while forming; fails once its creeps are gone', () => {
+        expect(starveStep.advance(STARVE, { id: 'drain', startedAt: 900 }, drain(), scene([1000], []))).toEqual({});
+        expect(starveStep.advance(STARVE, run(), drain(), scene([1000], []))).toEqual({ outcome: 'failed', note: 'units lost' });
+    });
+
+    test('tracks the towers\' energy, and a shot once it falls', () => {
+        const c = scene([600, 400], [bait('h1', 1)]);
+        expect(starveStep.advance(STARVE, run(), drain(), c).state).toEqual(
+            { resting: '', exposed: 1, fired: false, start: 1000, last: 1000, best: 1000, bestAt: TICK });
+        expect(starveStep.advance(STARVE, run({ start: 1200, last: 1010, best: 1010, bestAt: 900, exposed: 5 }), drain(), c).state).toEqual(
+            { resting: '', exposed: 6, fired: true, start: 1200, last: 1000, best: 1000, bestAt: TICK });
+    });
+
+    test('success once every tower is under emptyBelow, or there are none', () => {
+        expect(starveStep.advance(STARVE, run(), drain(), scene([90, 40], [bait('h1', 1)])))
+            .toMatchObject({ outcome: 'success', note: 'towers at 130' });
+        expect(starveStep.advance({ ...STARVE, params: { emptyBelow: 30 } }, run(), drain(), scene([90, 40], [bait('h1', 1)])).outcome)
+            .toBeUndefined();
+        expect(starveStep.advance(STARVE, run(), drain(), scene([], [bait('h1', 1)]))).toEqual({ outcome: 'success', note: 'no towers' });
+    });
+
+    test(`ignored after ${IGNORE_AFTER} ticks in the room without a shot; stalled without a new low for the window`, () => {
+        const c = scene([1000], [bait('h1', 1)]);
+        expect(starveStep.advance(STARVE, run({ exposed: IGNORE_AFTER - 1, last: 1000, best: 1000, bestAt: 960 }), drain(), c))
+            .toMatchObject({ outcome: 'ignored' });
+        const stuck = run({ exposed: 400, fired: true, last: 1000, best: 700, bestAt: TICK - DEFAULT_WINDOW });
+        expect(starveStep.advance(STARVE, stuck, drain(), c))
+            .toMatchObject({ outcome: 'stalled', note: `towers at 1000, lowest 700 ${DEFAULT_WINDOW} ticks ago` });
+        expect(starveStep.advance(STARVE, { ...stuck, state: { ...stuck.state, bestAt: TICK - 10 } }, drain(), c).outcome).toBeUndefined();
+    });
+
+    test('the dance: hurt in the room steps out, and goes back once healed', () => {
+        const c = scene([1000], [bait('in', 1, 140), bait('out', 48, 240, 'W4N1'), bait('done', 48, 280, 'W4N1')]);
+        expect(starveStep.advance(STARVE, run({ resting: 'out,done' }), drain(), c).state?.resting).toBe('in,out');
+    });
+
+    test('decide: posts on the drain tiles, resting across the border; healers heal in place', () => {
+        const c = scene([1000], [bait('a', 3, 200), bait('b', 5, 300), bait('c', 48, 250, 'W4N1')]);
+        const intents = starveStep.decide(STARVE, run({ resting: 'c' }), drain(), creepsOf(c), c);
+        expect(intents).toEqual(expect.arrayContaining([
+            { kind: 'heal', creepName: 'a', targetId: expect.anything() },
+            { kind: 'move', creepName: 'a', target: { x: 1, y: 20, roomName: 'W3N1' }, range: 0 },
+            { kind: 'rangedHeal', creepName: 'b', targetId: expect.anything() },
+            { kind: 'move', creepName: 'b', target: { x: 1, y: 22, roomName: 'W3N1' }, range: 0 },
+            { kind: 'heal', creepName: 'c', targetId: expect.anything() },
+        ]));
+        // c is resting at its post across the border already: no move.
+        expect(restPost({ x: 1, y: 20, roomName: 'W3N1' })).toEqual({ x: 48, y: 20, roomName: 'W4N1' });
+        expect(intents.filter(i => 'creepName' in i && i.creepName === 'c')).toHaveLength(1);
+    });
+
+    test(`check: can a healer last ${STEP_TICKS} ticks on the best drain tile?`, () => {
+        const body = (heal: number) => () => [...Array<BodyPartConstant>(heal).fill(HEAL), ...Array<BodyPartConstant>(heal).fill(MOVE)];
+        // One tower at range 24 from (1,20) and (1,22): the 150 minimum.
+        expect(drainSurvival(drain(), STARVE, body(5))).toEqual({ line: 'drain: 1 armed tower do 150/tick at the best drain tile; a healer heals 60 and has 1000 hits: it lasts ~11 ticks' });
+        const three = drain([{ x: 3, y: 20, energy: 1000 }, { x: 3, y: 21, energy: 1000 }, { x: 3, y: 22, energy: 1000 }]);
+        expect(drainSurvival(three, STARVE, body(1)).problem).toBe('drain: a healer dies within 1 ticks on the drain tile (1800 damage a tick, 12 healing, 200 hits)');
+        expect(drainSurvival(drain([]), STARVE, body(1)).line).toContain('it outheals them');
+        expect(drainSurvival({ ...drain(), target: undefined }, STARVE, body(1))).toEqual({ line: 'drain: tower damage not known until the target is scouted' });
     });
 });
 

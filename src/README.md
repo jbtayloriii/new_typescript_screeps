@@ -214,7 +214,11 @@ The empire is split into these pieces:
     its dismantlers all on one structure: the breach, then objectives by tier and fewest effective
     hits (a rampart on one goes first), its guard taking creeps within 5 of them and otherwise
     hitting the same structure, its healers next to the lead dismantler; it also fails once its
-    dismantlers are gone; `wait` holds at the meeting point.
+    dismantlers are gone; `starve` stands its healthy creeps on the drain tiles to take the
+    towers' shots, steps one out across the border below 50% hits until 90% (healers heal in
+    place), and ends `success` once every tower is under `emptyBelow` (100), `stalled` with no new
+    low in tower energy for `window` (300) ticks, `ignored` after 50 ticks in the room unshot;
+    `wait` holds at the meeting point.
   - **Spawning** ([campaigns/spawning.ts](campaigns/spawning.ts), pure): until the running node
     is formed, its missing creeps get spawn slots: which base spawns each, and from when. Bodies
     are fixed at the lead base's energy capacity when the deployment starts. Helpers (`bases:

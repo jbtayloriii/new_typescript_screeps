@@ -1,8 +1,9 @@
 # Campaigns — design sketch
 
-Status: steps 1–5 of "Suggested order" built (2026-12-09 to 2026-12-11): campaigns can be
-planned, checked, shown and deployed, spawning from several bases, with `scout`, `group`,
-`attack`, `dismantle` and `wait` steps, and `cmd.attack` is now an assault campaign. The rest is design. A rethink of attacks: [ATTACKS.md](ATTACKS.md) Phase 1
+Status: steps 1–6 of "Suggested order" built (2026-12-09 to 2026-12-11): campaigns can be
+planned, checked, shown and deployed, spawning from several bases, with all six step kinds
+(`scout`, `group`, `attack`, `dismantle`, `starve`, `wait`), and `cmd.attack` is now an assault
+campaign. The rest is design. A rethink of attacks: [ATTACKS.md](ATTACKS.md) Phase 1
 (intel) is built and stays; its phases 2–5 become pieces of campaigns (see "How ATTACKS.md fits").
 
 ## Goals
@@ -627,7 +628,26 @@ console ──► Memory.campaigns ──► planCampaigns (pure, empire) ──
      the target record last saw towers with energy. The intel checks proper are step 7.
    - `attack`'s dismantlers still use the old target order (closest in tier); only `dismantle`
      sorts by effective hits.
-6. **`starve`**.
+6. ✅ **`starve`** (2026-12-11, [campaigns/kinds/starve.ts](../src/campaigns/kinds/starve.ts)).
+   The dance: every creep that's healthy stands on a drain tile (spread over the record's drain
+   tiles); one in the room below 50% of its hits steps across the border to the tile one in from
+   the neighbouring room's edge, and goes back at 90%. Healers heal in place, themselves first,
+   then the most hurt within 3, and never walk into the room to do it. Progress comes from the
+   towers' energy while the room is visible: `success` once every tower is under `emptyBelow`
+   (default 100) or there are no towers; `stalled` once it hasn't reached a new low for `window`
+   ticks (default 300) after a shot was seen; `ignored` after 50 ticks in the room without one
+   (tower energy falling, or a creep in the room hurt); `failed` once its creeps are gone. `show`
+   and the panel show the towers' energy (first seen → now, lowest) and who's healing outside.
+   `check` (with bases) shows the armed towers' damage at the best drain tile against one
+   healer's healing and hits, and it's a problem if the healer would die within 3 ticks. The
+   `drain` template now passes `check`, and since every kind runs, the "can't run yet" problem
+   (`notYet`) is gone.
+   **Different from planned:**
+   - `success` doesn't wait for their storage to be low: towers all under `emptyBelow` is
+     success, and the note says how much they have stored. If they refill as fast as we drain,
+     the towers never get that low, and that's `stalled`.
+   - The survival check counts one healer's own healing only: not the others healing it, TOUGH
+     or boosts. It uses the target record's tower energy, so it's only as fresh as the scouting.
 7. **Checks against intel, and the dry-run timeline.**
 8. ATTACKS.md phases 2, 4 and 5 as they're needed.
 

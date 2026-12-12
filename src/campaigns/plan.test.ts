@@ -61,19 +61,13 @@ describe('checkPlan', () => {
     const problems = (c: Campaign) => checkPlan(c).problems;
     const warnings = (c: Campaign) => checkPlan(c).warnings;
 
-    test('every template passes, apart from steps that can\'t run yet', () => {
+    test('every template passes', () => {
         for (const template of TEMPLATE_NAMES) {
             const { plan, units } = fromTemplate(template, undefined, 0);
-            const result = checkPlan(campaign(plan, { units }));
-            expect(result.warnings).toEqual([]);
-            expect(result.problems.filter(p => !p.includes('can\'t run yet'))).toEqual([]);
+            expect(checkPlan(campaign(plan, { units }))).toEqual({ problems: [], warnings: [] });
         }
         expect(checkPlan(campaign(fromTemplate('assault', undefined, 0).plan, { units: fromTemplate('assault', undefined, 0).units })))
             .toEqual({ problems: [], warnings: [] });
-        expect(checkPlan(campaign(fromTemplate('siege', undefined, 0).plan, { units: fromTemplate('siege', undefined, 0).units })))
-            .toEqual({ problems: [], warnings: [] });
-        expect(problems(campaign(fromTemplate('drain', undefined, 0).plan, { units: fromTemplate('drain', undefined, 0).units })))
-            .toEqual(['node drain: starve steps can\'t run yet (docs/CAMPAIGNS.md "Suggested order", step 6)']);
     });
 
     test('a dismantle node without healers, under towers that were last seen with energy', () => {

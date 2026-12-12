@@ -134,9 +134,6 @@ export function checkPlan(campaign: Campaign): { problems: string[]; warnings: s
             continue;
         }
         const info = STEP_KINDS[node.kind];
-        if (info.notYet) {
-            problems.push(`${where}: ${node.kind} steps can't run yet (docs/CAMPAIGNS.md "Suggested order", ${info.notYet})`);
-        }
 
         // Edges.
         const outcomes = outcomesOf(node.kind);

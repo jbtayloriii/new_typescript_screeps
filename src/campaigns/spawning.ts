@@ -6,6 +6,7 @@ import { BodyPattern } from "tasks/types";
 import { shortNumber } from "utils/string_utils";
 import { Campaign, PlanNode, SpawnAllocation, SpawnSlot, UNIT_ROLES, UnitRole } from "./types";
 import { meetingPointOf } from "./target";
+import { drainSurvival } from "./kinds/starve";
 import { missingRoles, unitBody, unitCreeps } from "./units";
 
 /** `bases: 'auto'`: helpers must reach the meeting point within this many ticks. */
@@ -269,6 +270,15 @@ export function previewSpawns(c: Campaign, input: { world: WorldSnapshot; intel:
         }
     }
     const lines = [`bodies at ${c.leadBase}'s ${energy} energy: ${bodies.length > 0 ? bodies.join(', ') : 'none'}`];
+    for (const starve of c.plan.nodes.filter(n => n.kind === 'starve')) {
+        const survival = drainSurvival(c, starve, spec => fixedBody('healer', spec.tough, energy));
+        if (survival.line) {
+            lines.push(survival.line);
+        }
+        if (survival.problem) {
+            problems.push(survival.problem);
+        }
+    }
 
     const startAt = Math.max(0, c.plan.nodes.findIndex(n => n.id === c.plan.start));
     const node = [...c.plan.nodes.slice(startAt), ...c.plan.nodes.slice(0, startAt)].find(n => n.units.length > 0);

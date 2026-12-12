@@ -54,6 +54,12 @@ export function formatDeployment(c: Campaign, tick: number): string[] {
         `deployment ${d.number} since t${d.startedAt} (${tick - d.startedAt} ticks): ${runningName(run.id)} for ${tick - run.startedAt} ticks${forming}${paused}`,
         `creeps: ${d.creeps.length} alive, ${d.spawned} spawned, ${d.lost} lost`,
     ];
+    const kind = c.plan.nodes.find(n => n.id === run.id)?.kind;
+    const drain = run.state as { start?: number; last?: number; best?: number; resting?: string } | undefined;
+    if (kind === 'starve' && drain?.start !== undefined) {
+        const resting = drain.resting ? ` · healing outside: ${drain.resting.split(',').join(', ')}` : '';
+        lines.push(`towers ${shortNumber(drain.start)} → ${shortNumber(drain.last ?? drain.start)} energy (lowest ${shortNumber(drain.best ?? drain.start)})${resting}`);
+    }
     const spawning = formatSpawns(c, tick);
     if (spawning) {
         lines.push(spawning);

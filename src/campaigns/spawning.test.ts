@@ -1,9 +1,9 @@
 import { describe, expect, test } from '@jest/globals';
-import { aCampaign, campaignMemory } from 'testing/builders/campaign';
+import { aCampaign, aTargetRecord, campaignMemory } from 'testing/builders/campaign';
 import { aRoom } from 'testing/builders/room_snapshot_builder';
 import { worldOf } from 'testing/builders/world';
 import {
-    allocateSpawns, CampaignBase, HELPER_SPAWN_SHARE, HELPER_STORAGE_RESERVE, LATE_GRACE, maintainSpawns, MAX_HELPER_TRAVEL, SpawnBaseChoice,
+    allocateSpawns, CampaignBase, previewSpawns, HELPER_SPAWN_SHARE, HELPER_STORAGE_RESERVE, LATE_GRACE, maintainSpawns, MAX_HELPER_TRAVEL, SpawnBaseChoice,
     spawnBases, SpawnNeed, TICKS_PER_ROOM,
 } from './spawning';
 import { PlanNode } from './types';
@@ -120,5 +120,22 @@ describe('maintainSpawns', () => {
         // A survivor joined: only the healer is missing now.
         const joined = aRoom('W1N1').withTick(TICK + 1).withMyCreep('old', 10, 10, { memory: campaignMemory('melee', 'main') }).build();
         expect(maintainSpawns(c, node, first, 3, input(TICK + 1, [joined])).spawns.slots.map(s => [s.id, s.role])).toEqual([['3', 'healer']]);
+    });
+});
+
+describe('previewSpawns', () => {
+    test("a starve node: whether one healer survives the drain tile; a lead base that can't build it is a problem", () => {
+        const c = aCampaign({
+            units: { bait: { healer: 1 } },
+            plan: { start: 'drain', nodes: [{ id: 'drain', kind: 'starve', units: ['bait'] }] },
+            target: aTargetRecord(TICK, { towers: [{ x: 25, y: 25, energy: 1000 }], drainTiles: [{ x: 1, y: 25 }] }),
+        });
+        const world = worldOf([aRoom('W1N1').withTick(TICK).build()]);
+        const preview = previewSpawns(c, { world, intel: {}, bases: [base('W1N1', { energyCapacity: 1300 })] });
+        // 1,300 energy: 4 HEAL + 4 MOVE.
+        expect(preview.lines).toContain('drain: 1 armed tower do 150/tick at the best drain tile; a healer heals 48 and has 800 hits: it lasts ~7 ticks');
+        expect(preview.problems).toEqual([]);
+        expect(previewSpawns(c, { world, intel: {}, bases: [base('W1N1', { energyCapacity: 200 })] }).problems)
+            .toEqual(["W1N1's 200 energy capacity can't build a healer body"]);
     });
 });
