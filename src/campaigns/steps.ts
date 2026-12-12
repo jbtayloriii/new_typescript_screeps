@@ -1,9 +1,8 @@
 import { StepKind, UnitRole } from "./types";
 
 /**
- * What the plan checks need to know about each step kind. Running the steps (`advance` and
- * `decide`, docs/CAMPAIGNS.md "Steps") comes later; for now this is the kinds' outcomes, units
- * and parameters.
+ * What the plan checks need to know about each step kind: outcomes, units and parameters. How
+ * each kind runs (`advance` and `decide`) is in `campaigns/kinds/`.
  */
 export interface StepInfo {
     /** Its own outcomes besides the common ones (COMMON_OUTCOMES). */
@@ -18,6 +17,8 @@ export interface StepInfo {
     readonly expects?: readonly UnitRole[];
     /** One line for the console. */
     readonly description: string;
+    /** Set for kinds that can't run yet: which step of docs/CAMPAIGNS.md "Suggested order" adds them. */
+    readonly notYet?: string;
 }
 
 /** Outcomes every node can have. */
@@ -39,11 +40,13 @@ export const STEP_KINDS: { readonly [K in StepKind]: StepInfo } = {
     dismantle: {
         outcomes: [], units: 'required', params: {}, meetsGoal: true, expects: ['dismantler'],
         description: 'dismantle the breach, then the objectives',
+        notYet: 'step 5',
     },
     starve: {
         outcomes: ['stalled', 'ignored'], units: 'required', params: { emptyBelow: 'number', window: 'number' }, meetsGoal: false,
         expects: ['healer'],
         description: 'draw tower fire from the room edge until the towers run dry',
+        notYet: 'step 6',
     },
     wait: {
         outcomes: [], units: 'optional', params: { ticks: 'number', untilTick: 'number', untilSafeModeEnds: 'boolean' }, meetsGoal: false,

@@ -1,8 +1,8 @@
 # Attack squads v2 — design
 
-Status: Phase 1 (intel) done on 2026-12-05; phases 2–5 are design, not started. Attacks are being
-rethought as campaigns ([CAMPAIGNS.md](CAMPAIGNS.md)), where phases 2–5 become parts of steps
-and units. Builds on the phase 5 squads ([ROADMAP.md](ROADMAP.md), `military/`)
+Status: Phase 1 (intel) done on 2026-12-05; phases 2–5 are design, not started. Attacks are now
+campaigns ([CAMPAIGNS.md](CAMPAIGNS.md)): `cmd.attack` starts an assault campaign (2026-12-10),
+and phases 2–5 become parts of steps and units. Builds on the phase 5 squads ([ROADMAP.md](ROADMAP.md), `military/`)
 and, for boosts, on [LABS.md](LABS.md).
 
 ## Goals

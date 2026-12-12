@@ -99,6 +99,7 @@ export function readJournal(memory: Memory, raw: SegmentAccess): JournalEvent[] 
 export function formatEvent(e: JournalEvent): string {
     const parts = [`${e.tick}`, e.kind, e.room];
     if (e.directive) parts.push(e.directive);
+    if (e.campaign) parts.push(e.campaign);
     if (e.base) parts.push(`from ${e.base}`);
     if (e.task) parts.push(`task ${e.task}`);
     if (e.note) parts.push(`- ${e.note}`);

@@ -196,7 +196,26 @@ The empire is split into these pieces:
   (`success` → the next node in the list, anything else → `ready`, `safeMode` → wait then
   resume). Templates `assault`, `siege` and `drain` size their units from the target's
   `attackProfile`. `check` verifies the plan and makes a draft `ready`; any edit makes it a
-  draft again. Campaigns can't be deployed yet; `cmd.attack` still runs squads.
+  draft again. `start` deploys it; `cmd.attack(room, { size? })` is an assault campaign checked
+  and started in one go.
+  - **Running** ([campaigns/run.ts](campaigns/run.ts), pure, in Headquarters after intel): per
+    active campaign, the goal (a visible target with no objectives: `done`, and a loot directive
+    if there's energy left), the 3000-tick deployment limit, the target's safe mode (interrupts
+    `attack`: a built-in wait, then the node resumes with its state), node timeouts, and the
+    running step's `advance`. Its outcome's edge starts the next node or ends the deployment
+    (back to `ready`, recorded in the history: path, creeps spawned/lost/left, objectives
+    destroyed; the last 5 kept). Journaled as `campaignStart/Node/Done/Ready/Cancelled`.
+  - **Steps** ([campaigns/kinds/](campaigns/kinds/)): `scout` ends at once with a target seen in
+    the last 1500 ticks, else a scout goes; `group` gathers the units at the meeting point (all,
+    or half once one has waited 500 ticks); `attack` moves out together, fights creeps first, then
+    the breach in order, then the objectives (dismantlers only structures), retreats to the
+    meeting point below 40% health (with a healer) and goes back at 90%, fails when its units are
+    gone or after 3 retreats without progress; `wait` holds at the meeting point.
+  - **Campaign task** ([campaigns/campaign_task.ts](campaigns/campaign_task.ts)), one per active
+    campaign in its lead base: spawns the running node's missing creeps (memory `campaign` and
+    `unit`) until it's formed, at priority 20, then 88 once one exists; runs the step's `decide`;
+    other creeps wait at the meeting point. Between deployments, creeps wait at home (they count
+    if it's started again) or are recycled under 600 ticks to live.
   - **Target record** ([campaigns/target.ts](campaigns/target.ts)): while the target is visible
     (at most every 25 ticks), each campaign records its objectives (new ones added, missing ones
     marked destroyed), towers, the breach and the drain tiles (just inside the entrance, farthest

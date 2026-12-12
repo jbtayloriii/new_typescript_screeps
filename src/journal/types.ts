@@ -30,7 +30,17 @@ export type JournalEventKind =
     /** One of our structures was destroyed while defending a base's own room. */
     | 'structureLost'
     /** A base's controller is no longer ours (downgraded or attacked), so the base was removed. */
-    | 'baseLost';
+    | 'baseLost'
+    /** A campaign deployment started (`cmd.campaign.start`). */
+    | 'campaignStart'
+    /** A campaign node ended: its outcome and the node it led to. */
+    | 'campaignNode'
+    /** A campaign met its goal. */
+    | 'campaignDone'
+    /** A campaign deployment ended without meeting the goal (or was aborted): back to ready. */
+    | 'campaignReady'
+    /** A campaign was cancelled. */
+    | 'campaignCancelled';
 
 export interface JournalEvent {
     readonly tick: number;
@@ -38,6 +48,8 @@ export interface JournalEvent {
     /** The room it's about: the directive's target room, or the room the event happened in. */
     readonly room: RoomName;
     readonly directive?: string;
+    /** The campaign (e.g. "c1"). */
+    readonly campaign?: string;
     /** The base running the directive or squad. */
     readonly base?: RoomName;
     /** The squad's task name. Its creeps are named `<task>_<spawn tick>_<n>`. */

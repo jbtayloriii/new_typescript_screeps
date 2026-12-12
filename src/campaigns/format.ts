@@ -2,7 +2,7 @@ import { edgesOf, isCheckCurrent, planHash, SAFE_MODE_WAIT, spawnPoints } from "
 import { shortNumber } from "utils/string_utils";
 import { BREACH_POWER } from "./breach";
 import { meetingPointOf, needsScout, objectivesLeft } from "./target";
-import { Campaign, CampaignGoal, PlanNode, READY, UnitRole, UnitSpec } from "./types";
+import { Campaign, CampaignGoal, DeploymentRecord, PlanNode, READY, SAFE_MODE_NODE, UnitRole, UnitSpec } from "./types";
 
 /** Console text for campaigns (`cmd.campaign.show`, `list`, `check`). */
 
@@ -27,7 +27,52 @@ export function formatUnit(unit: UnitSpec): string {
 
 /** The status, with a note when a ready campaign's check no longer matches it (edited by hand). */
 export function formatStatus(c: Campaign): string {
+    const d = c.deployment;
+    if (c.status === 'active' && d) {
+        return `active: deployment ${d.number}, ${runningName(d.running.id)}${d.pausedAt !== undefined ? ', paused' : ''}`;
+    }
     return c.status === 'ready' && !isCheckCurrent(c) ? 'ready, check out of date' : c.status;
+}
+
+/** The running node's name: the safe mode wait has no node of its own. */
+function runningName(id: string): string {
+    return id === SAFE_MODE_NODE ? 'waiting out safe mode' : id;
+}
+
+/** The running deployment: what runs, since when, and the path so far. Empty if there's none. */
+export function formatDeployment(c: Campaign, tick: number): string[] {
+    const d = c.deployment;
+    if (!d) {
+        return [];
+    }
+    const run = d.running;
+    const units = c.plan.nodes.find(n => n.id === run.id)?.units ?? [];
+    const forming = run.id === SAFE_MODE_NODE ? `, then resume ${d.interrupted?.id ?? '?'}`
+        : run.formed || units.length === 0 ? '' : ', spawning its units';
+    const paused = d.pausedAt !== undefined ? ` · paused since t${d.pausedAt}` : '';
+    const lines = [
+        `deployment ${d.number} since t${d.startedAt} (${tick - d.startedAt} ticks): ${runningName(run.id)} for ${tick - run.startedAt} ticks${forming}${paused}`,
+        `creeps: ${d.creeps.length} alive, ${d.spawned} spawned, ${d.lost} lost`,
+    ];
+    if (d.path.length > 0) {
+        lines.push(`path: ${formatPath(d.path)}`);
+    }
+    return lines;
+}
+
+function formatPath(path: DeploymentRecord['path']): string {
+    return path.map(p => `${p.node === SAFE_MODE_NODE ? 'safe mode wait' : p.node} ${p.outcome}`).join(' → ');
+}
+
+/** "last deployment: 2 · ended ready at t80100 (attack failed) · 4 creeps lost · 1 of 5 destroyed" */
+export function formatLastDeployment(c: Campaign): string | undefined {
+    const last = c.history?.[c.history.length - 1];
+    if (!last) {
+        return undefined;
+    }
+    const destroyed = last.destroyed !== undefined ? ` · ${last.destroyed} objectives destroyed` : '';
+    return `last deployment: ${last.number} · ended ${last.end} at t${last.endedAt} (${last.reason}) · ${last.spawned} spawned, `
+        + `${last.lost} lost, ${last.survivors} left${destroyed}`;
 }
 
 /** One line per campaign for `cmd.campaign.list`. */
@@ -85,6 +130,11 @@ export function formatCampaign(c: Campaign, tick: number): string {
 
     lines.push(...formatTarget(c, tick).map(l => `  ${l.warn ? '! ' : ''}${l.text}`));
     lines.push(`  check: ${formatCheckSummary(c)}`);
+    lines.push(...formatDeployment(c, tick).map(l => `  ${l}`));
+    const last = formatLastDeployment(c);
+    if (last) {
+        lines.push(`  ${last}`);
+    }
     return lines.join('\n');
 }
 
@@ -178,12 +228,16 @@ export function formatCheck(c: Campaign, targetLine: string, tick: number): stri
     const check = c.check!;
     const lines = [`${c.id} ${c.targetRoom} led by ${c.leadBase}: destroy ${formatGoal(c.goal)}`, `  ${targetLine}`];
     lines.push(...formatTarget(c, tick).map(l => `  ${l.warn ? '! ' : ''}${l.text}`));
+    const last = formatLastDeployment(c);
+    if (last) {
+        lines.push(`  ${last}`);
+    }
     const summary = check.problems.length === 0 ? 'ok' : plural(check.problems.length, 'problem');
     lines.push(`  plan: ${summary}${check.warnings.length > 0 ? `, ${plural(check.warnings.length, 'warning')}` : ''}`);
     lines.push(...check.problems.map(p => `  ✗ ${p}`));
     lines.push(...check.warnings.map(w => `  ! ${w}`));
     lines.push(check.problems.length === 0
-        ? `  → ready. Deploying comes later (docs/CAMPAIGNS.md, "Suggested order" step 3).`
+        ? `  → ready: cmd.campaign.start('${c.id}')`
         : `  → fix the problems, then cmd.campaign.check('${c.id}') again.`);
     return lines.join('\n');
 }

@@ -197,6 +197,10 @@ function taskDetail(
             const state = creeps.length > 0 ? states[currentSquadState(creeps)] : 'spawning';
             return `${task.mission}, ${state}`;
         }
+        case 'campaign': {
+            const c = input.contextFor(task).campaigns[task.campaignId];
+            return !c ? undefined : c.deployment ? `${c.id} ${c.deployment.running.id}` : `${c.id} ${c.status}`;
+        }
         default:
             return undefined;
     }

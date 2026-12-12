@@ -1,8 +1,8 @@
 # Campaigns — design sketch
 
-Status: steps 1 and 2 of "Suggested order" built on 2026-12-09 (campaigns can be planned,
-checked and shown, and record their target, breach and meeting point; they can't be deployed
-yet); the rest is design. A rethink of attacks: [ATTACKS.md](ATTACKS.md) Phase 1
+Status: steps 1–3 of "Suggested order" built (2026-12-09 and 2026-12-10): campaigns can be
+planned, checked, shown and deployed from one base, with `scout`, `group`, `attack` and `wait`
+steps, and `cmd.attack` is now an assault campaign. The rest is design. A rethink of attacks: [ATTACKS.md](ATTACKS.md) Phase 1
 (intel) is built and stays; its phases 2–5 become pieces of campaigns (see "How ATTACKS.md fits").
 
 ## Goals
@@ -562,11 +562,29 @@ console ──► Memory.campaigns ──► planCampaigns (pure, empire) ──
    breach, so several objectives behind one rampart share it; only paths that break something
    are kept for the markers. **Fixed on the way:** an enemy controller counted as an attackable
    hostile structure in intel, so attack directives on owned rooms never finished.
-3. **`group`, `attack`, `wait`**: the squad's behavior moved into steps, spawning in nodes, the
-   state machine running (edges, `safeMode` and `resume`), and back to `ready` with history and
-   survivors. Spawning ahead comes with the dry-run estimates (step 7); until then, a node
-   spawns its units when it starts. Then `assault` matches today's `cmd.attack`, and `cmd.attack` becomes
-   the shortcut. One base at first.
+3. ✅ **`group`, `attack`, `wait`** (2026-12-10): the state machine running
+   ([campaigns/run.ts](../src/campaigns/run.ts): edges, `safeMode` and `resume`, timeouts, the
+   goal, back to `ready` with history and survivors), the step kinds
+   ([campaigns/kinds/](../src/campaigns/kinds/)), the lead base's `campaign` task
+   ([campaigns/campaign_task.ts](../src/campaigns/campaign_task.ts)), `start`, `pause`, `resume`,
+   `abort`, and `cmd.attack` as the shortcut (size given: the squad's make-up; else from intel).
+   One base. A node spawns its units' missing creeps when it starts, until all exist once (it
+   doesn't replace creeps lost later), at the attack priority, then the forming priority once
+   one exists.
+   **Different from planned:**
+   - The dismantler role came early (WORK/MOVE bodies, a `dismantle` intent): `assault` already
+     gives undefended targets dismantlers, so `attack` uses them on the breach and objectives.
+     The `dismantle` and `starve` steps are `check` problems until steps 5 and 6.
+   - Past the deployment time limit (2 creep lives) the deployment ends straight away, rather
+     than the running node ending `timeout`: an edge can't keep it going.
+   - `group` defaults to a quorum of half after RALLY_TIMEOUT, as squads do; `quorum: 1` waits
+     for everyone.
+   - `attack` only retreats with a healer alive (there's nothing to heal it otherwise), and gives
+     up (`failed`) after 3 retreats in a row that didn't break 5% of what's left.
+   - The history records creeps spawned, lost and left, not energy spent.
+   - Added `pause` and `resume`; the pause doesn't count towards time limits.
+   - Attack directives keep running if any were made before; `defend` and `escort` still use the
+     squad task. Removing the attack mission from the squad task is cleanup for later.
 4. **Several bases**: `allocateSpawns`, arriving together, helper tasks and handoff, `bases` and
    the checks for them.
 5. **`dismantle`** and the dismantler role.

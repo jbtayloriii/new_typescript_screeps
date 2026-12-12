@@ -35,17 +35,17 @@ describe('campaignPanel', () => {
     });
 
     test('a passing check is green; problems are red and listed', () => {
-        const ok = campaign({ status: 'ready' });
+        const ok = campaign({ status: 'ready', ...fromTemplate('assault', undefined, 0) });
         const checked = campaignPanel({ ...ok, check: runCheck(ok, 400) }, 500);
         expect(checked.rows[checked.rows.length - 1]).toEqual({ text: 'check: ok at t400', color: COLORS.good });
 
         const bad = campaign({ units: { main: { melee: 1 } } });
         const rows = campaignPanel({ ...bad, check: runCheck(bad, 400) }, 500).rows;
         expect(rows.filter(r => r.color === COLORS.bad).map(r => r.text)).toEqual([
-            'check: 3 problems at t400',
+            'check: 4 problems at t400',
+            '  ✗ node drain: starve steps can\'t run yet (docs/CAMPAIGNS.md "Suggested order", step 6)',
             '  ✗ node drain: unit bait isn\'t defined',
             '  ✗ node group: unit bait isn\'t defined',
-            '  ✗ node attack: unit bait isn\'t defined',
         ]);
     });
 });

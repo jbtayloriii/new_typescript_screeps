@@ -3,6 +3,7 @@ import { MyCreepSnapshot, RoomSnapshot } from "snapshot/types";
 import { WorldSnapshot } from "snapshot/world";
 import { IntelMap } from "intel/types";
 import { DirectiveMap } from "directives/types";
+import { Campaign } from "campaigns/types";
 
 /**
  * A task is a single goal (harvest a source, upgrade the controller, ...) that owns some
@@ -14,7 +15,7 @@ import { DirectiveMap } from "directives/types";
  * `memory.taskName` matches.
  */
 
-export type TaskType = 'mine' | 'haul' | 'fill' | 'upgrade' | 'build' | 'repair' | 'scout' | 'remoteMine' | 'claim' | 'loot' | 'squad';
+export type TaskType = 'mine' | 'haul' | 'fill' | 'upgrade' | 'build' | 'repair' | 'scout' | 'remoteMine' | 'claim' | 'loot' | 'squad' | 'campaign';
 
 interface TaskMemoryBase {
     /** Unique name, e.g. "W1N1_harvest_3". Creeps refer to their task by this name. */
@@ -84,6 +85,12 @@ export interface SquadTaskMemory extends TaskMemoryBase {
     readonly directiveId: string;
 }
 
+/** Runs a campaign the base leads: its spawns and its creeps (see `campaigns/campaign_task.ts`). */
+export interface CampaignTaskMemory extends TaskMemoryBase {
+    readonly type: 'campaign';
+    readonly campaignId: string;
+}
+
 export interface UpgradeTaskMemory extends TaskMemoryBase {
     readonly type: 'upgrade';
 }
@@ -107,7 +114,8 @@ export type TaskMemory =
     | RemoteMineTaskMemory
     | ClaimTaskMemory
     | LootTaskMemory
-    | SquadTaskMemory;
+    | SquadTaskMemory
+    | CampaignTaskMemory;
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
@@ -162,6 +170,8 @@ export interface TaskContext {
     readonly intel: IntelMap;
     /** All directives, so directive-driven tasks can read theirs (e.g. a claim's spawn position). */
     readonly directives: DirectiveMap;
+    /** All campaigns, so a campaign task can read its own. */
+    readonly campaigns: { readonly [id: string]: Campaign };
 }
 
 /** The behavior of one task type. All functions are pure: they read state and return decisions. */

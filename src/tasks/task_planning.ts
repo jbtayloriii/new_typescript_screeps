@@ -6,6 +6,7 @@ import { basePlanCoordToBuildingObj } from "utils/string_utils";
 import { needsHauling } from "./mine_task";
 import { Directive, isMilitary } from "directives/types";
 import { MineTaskMemory, TaskMemory, TaskSpec } from "./types";
+import { Campaign } from "campaigns/types";
 
 export interface PlanTasksInput {
     readonly world: WorldSnapshot;
@@ -17,6 +18,8 @@ export interface PlanTasksInput {
     readonly intel: IntelMap;
     /** Active directives assigned to this base. */
     readonly directives: readonly Directive[];
+    /** Active campaigns this base leads. */
+    readonly campaigns?: readonly Campaign[];
 }
 
 export interface TaskChanges {
@@ -46,6 +49,7 @@ export function findContainerTile(baseLayout: BaseMemory['baseLayout'], source: 
  * - Upgrade while the controller is mine; build while there are sites; repair always.
  * - A routine scout from RCL 2.
  * - One task per active directive assigned to the base; tasks whose directive ended are dropped.
+ * - One campaign task per active campaign the base leads (it ends itself; see `campaignTask`).
  *   (Choosing remote rooms is now the empire planner's job: see `directives/planning.ts`.)
  */
 export function planTasks(input: PlanTasksInput): TaskChanges {
@@ -93,6 +97,11 @@ export function planTasks(input: PlanTasksInput): TaskChanges {
             create.push(isMilitary(d.type)
                 ? { type: 'squad', mission: d.type, targetRoom: d.targetRoom, directiveId: d.id }
                 : { type: d.type, targetRoom: d.targetRoom, directiveId: d.id });
+        }
+    }
+    for (const c of input.campaigns ?? []) {
+        if (!tasks.some(t => t.type === 'campaign' && t.campaignId === c.id)) {
+            create.push({ type: 'campaign', campaignId: c.id });
         }
     }
     return { remove, create };

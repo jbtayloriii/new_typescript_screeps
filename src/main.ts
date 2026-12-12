@@ -16,6 +16,7 @@ console.log(`---Full object reset at ${Game.time}---`);
 MemoryUtil.initializeMemory();
 
 const globalHq = Headquarters.initialize();
+const campaignCommands = createCampaignCommands(() => Memory, () => Game.time);
 
 // Console commands, e.g. cmd.claim('W2N3') or cmd.visuals('W1N1'). See cmd.help().
 (global as unknown as { cmd: unknown }).cmd = {
@@ -26,7 +27,9 @@ const globalHq = Headquarters.initialize();
     () => globalHq.planInput(createWorldSnapshot()),
     () => readJournal(Memory, RawMemory)),
   visuals: createVisualsCommand(() => Memory, () => Game.time),
-  campaign: createCampaignCommands(() => Memory, () => Game.time),
+  campaign: campaignCommands,
+  // Attacks are campaigns now: an assault, checked and started in one go.
+  attack: campaignCommands.attack,
 };
 
 export const loop = ErrorMapper.wrapLoop(() => {

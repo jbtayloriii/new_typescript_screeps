@@ -1,6 +1,7 @@
 import { buildTask } from "./build_task";
 import { claimTask } from "./claim_task";
 import { squadTask } from "military/squad_task";
+import { campaignTask } from "campaigns/campaign_task";
 import { fillTask } from "./fill_task";
 import { haulTask } from "./haul_task";
 import { lootTask } from "./loot_task";
@@ -26,6 +27,7 @@ const TASK_DEFINITIONS: TaskDefinitions = {
     claim: claimTask,
     loot: lootTask,
     squad: squadTask,
+    campaign: campaignTask,
 };
 
 /** Returns the definition for a task, or undefined for an unknown type (e.g. from old Memory). */

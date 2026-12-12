@@ -18,6 +18,7 @@ export const ACTION_RANGE: Record<TargetedCreepIntent['kind'], number> = {
     rangedAttack: 3,
     heal: 1,
     rangedHeal: 3,
+    dismantle: 1,
 };
 
 /**

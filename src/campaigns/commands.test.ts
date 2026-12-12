@@ -128,7 +128,7 @@ describe('cmd.campaign.check', () => {
             '  target: not seen yet; the scout step will scout it',
             '  meeting point: planned next tick',
             '  plan: ok',
-            '  → ready. Deploying comes later (docs/CAMPAIGNS.md, "Suggested order" step 3).',
+            '  → ready: cmd.campaign.start(\'c1\')',
         ].join('\n'));
         expect(memory.campaigns.c1).toMatchObject({ status: 'ready', check: { tick: 1000, problems: [], warnings: [] } });
 
@@ -141,14 +141,16 @@ describe('cmd.campaign.check', () => {
         expect(memory.campaigns.c1.status).toBe('ready');
     });
 
-    test('the doc\'s drain-before-siege example checks clean', () => {
+    test('the doc\'s drain-before-siege example checks clean, but for steps that can\'t run yet', () => {
         const { cmd, memory } = setup();
         cmd.new('W3N3', { template: 'siege' });
         cmd.unit('c1', 'bait', { healer: 2 });
         cmd.node('c1', 'drain', 'starve', { units: ['bait'], next: { stalled: 'group', ignored: 'group', failed: 'group' }, after: 'scout' });
         cmd.node('c1', 'group', 'group', { units: ['main', 'bait'] });
-        expect(cmd.check('c1')).toContain('plan: ok');
-        expect(memory.campaigns.c1.status).toBe('ready');
+        const out = cmd.check('c1');
+        expect(out).toContain('plan: 2 problems');
+        expect(out.split('\n').filter(l => l.includes('✗')).every(l => l.includes('can\'t run yet'))).toBe(true);
+        expect(memory.campaigns.c1.status).toBe('draft');
     });
 });
 
@@ -254,5 +256,94 @@ describe('cmd.campaign.scout', () => {
             '  ! 1 objective out of reach, even through walls',
             '  meeting point: W2N1 5,25 (route W2N1 → W3N1, in from the right)',
         ].join('\n'));
+    });
+});
+
+describe('cmd.campaign.start, pause, resume, abort', () => {
+    test('start checks, then deploys from the start node; survivors count', () => {
+        const { cmd, memory } = setup();
+        cmd.new('W3N3');
+        memory.creeps = { old1: { taskName: 'x', baseRoomName: 'W1N1', campaign: 'c1', unit: 'main', role: 'melee' } } as Memory['creeps'];
+        expect(cmd.start('c1')).toBe('c1: deployment 1 started at scout, with 1 creeps left from before; it will scout the target first.');
+        expect(memory.campaigns.c1).toMatchObject({
+            status: 'active', deployments: 1, check: { problems: [] },
+            deployment: { number: 1, startedAt: 1000, running: { id: 'scout', startedAt: 1000 }, creeps: ['old1'] },
+        });
+        expect(memory.journal.pending.map(e => `${e.kind} ${e.campaign} ${e.note}`))
+            .toEqual(['campaignStart c1 deployment 1 from scout, with 1 creeps left from before']);
+        expect(cmd.start('c1')).toBe('c1 is already deployed (deployment 1, running scout).');
+        expect(cmd.unit('c1', 'main', { melee: 3 })).toBe('c1 is deployed: abort it before editing.');
+    });
+
+    test("start refuses a plan with problems, and steps that can't run yet", () => {
+        const { cmd, memory } = setup();
+        cmd.new('W3N3', { template: 'siege' });
+        expect(cmd.start('c1')).toContain('✗ node dismantle: dismantle steps can\'t run yet');
+        expect(memory.campaigns.c1.status).toBe('draft');
+    });
+
+    test('pause and resume: the pause does not count towards the time limits', () => {
+        const { cmd, memory, setTick } = setup();
+        cmd.new('W3N3');
+        cmd.start('c1');
+        setTick(1100);
+        expect(cmd.pause('c1')).toContain('c1 paused');
+        expect(memory.campaigns.c1.deployment?.pausedAt).toBe(1100);
+        expect(cmd.pause('c1')).toBe('c1 is already paused (since t1100).');
+        setTick(1400);
+        expect(cmd.resume('c1')).toBe('c1 resumed after 300 ticks.');
+        expect(memory.campaigns.c1.deployment).toMatchObject({ startedAt: 1300, running: { startedAt: 1300 } });
+        expect(memory.campaigns.c1.deployment?.pausedAt).toBeUndefined();
+        expect(cmd.resume('c1')).toBe('c1 isn\'t paused.');
+    });
+
+    test('abort: back to ready, with the deployment in the history', () => {
+        const { cmd, memory, setTick } = setup();
+        cmd.new('W3N3');
+        expect(cmd.abort('c1')).toBe('c1 isn\'t deployed.');
+        cmd.start('c1');
+        setTick(1200);
+        expect(cmd.abort('c1')).toContain('c1: deployment 1 aborted; back to ready.');
+        expect(memory.campaigns.c1.status).toBe('ready');
+        expect(memory.campaigns.c1.deployment).toBeUndefined();
+        expect(memory.campaigns.c1.history).toMatchObject([{ number: 1, end: 'aborted', endedAt: 1200 }]);
+        expect(cmd.show('c1')).toContain('last deployment: 1 · ended aborted at t1200 (aborted from the console)');
+        // Deploying again counts on.
+        cmd.start('c1');
+        expect(memory.campaigns.c1.deployment?.number).toBe(2);
+    });
+
+    test('cancelling a deployed campaign records the deployment', () => {
+        const { cmd, memory } = setup();
+        cmd.new('W3N3');
+        cmd.start('c1');
+        cmd.cancel('c1');
+        expect(memory.campaigns.c1).toMatchObject({ status: 'cancelled', endedAt: 1000, history: [{ end: 'cancelled' }] });
+        expect(memory.journal.pending.map(e => e.kind)).toEqual(['campaignStart', 'campaignCancelled']);
+    });
+
+    test('show and list while deployed', () => {
+        const { cmd } = setup();
+        cmd.new('W3N3');
+        cmd.start('c1');
+        expect(cmd.list()).toContain('c1 W3N3 [active: deployment 1, scout] assault');
+        expect(cmd.show('c1')).toContain('  deployment 1 since t1000 (0 ticks): scout for 0 ticks\n  creeps: 0 alive, 0 spawned, 0 lost');
+    });
+});
+
+describe('cmd.attack (cmd.campaign.attack)', () => {
+    test('an assault campaign, sized by hand, checked and started', () => {
+        const { cmd, memory } = setup();
+        const out = cmd.attack('W3N3', { size: 4 });
+        expect(out).toMatch(/^Attack on W3N3: campaign c1 \(assault, led by W1N1\)\.\nc1: deployment 1 started at scout/);
+        expect(memory.campaigns.c1).toMatchObject({ status: 'active', template: 'assault', units: { main: { melee: 2, ranged: 1, healer: 1 } } });
+        expect(cmd.attack('W3N3')).toBe('Campaign c1 already targets W3N3 [active]: cmd.campaign.show(\'c1\').');
+        expect(cmd.attack('W4N4', { size: 20 })).toContain('Size must be a whole number');
+    });
+
+    test('works detached, as cmd.attack', () => {
+        const { cmd } = setup();
+        const attack = cmd.attack;
+        expect(attack('W3N3', { base: 'W9N9' })).toContain('campaign c1 (assault, led by W9N9)');
     });
 });

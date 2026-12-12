@@ -111,7 +111,7 @@ declare global {
     spot?: Coordinate;
 
     /** The creep's job within a task with several kinds of creeps (e.g. remote mining). */
-    role?: 'miner' | 'hauler' | 'claimer' | 'pioneer' | 'reserver' | 'scout' | 'melee' | 'ranged' | 'healer' | 'overflowUpgrader';
+    role?: 'miner' | 'hauler' | 'claimer' | 'pioneer' | 'reserver' | 'scout' | 'melee' | 'ranged' | 'healer' | 'dismantler' | 'overflowUpgrader';
 
     /** The room the creep is heading to, for tasks that move between rooms. */
     targetRoom?: RoomName;
@@ -124,6 +124,10 @@ declare global {
 
     /** Squad members: set once the creep has reached the squad's target room (see journal/). */
     arrived?: boolean;
+
+    /** Campaign creeps: the campaign (e.g. "c1") and the unit within it (e.g. "main"). */
+    campaign?: string;
+    unit?: string;
   }
 
   /** A road route, compactly: per room, tile indexes (y * 50 + x). */

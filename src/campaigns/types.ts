@@ -30,6 +30,8 @@ export type StepKind = 'scout' | 'group' | 'attack' | 'dismantle' | 'starve' | '
 export type Target = string;
 export const READY = 'ready';
 export const RESUME = 'resume';
+/** The running node's id while the built-in safe mode wait runs (not a valid node id). */
+export const SAFE_MODE_NODE = '(safe mode)';
 
 /** Step parameters, checked per kind (see `campaigns/steps.ts`). */
 export type StepParams = { readonly [key: string]: number | boolean };
@@ -135,6 +137,67 @@ export interface TargetRecord {
     readonly drainTiles: readonly { readonly x: number; readonly y: number }[];
 }
 
+/** Step state: plain JSON, each kind its own shape (see `campaigns/kinds/`). */
+export type StepState = { readonly [key: string]: number | boolean | string | undefined };
+
+/** A node while it runs (or waits for `resume`). */
+export interface NodeRun {
+    /** The node's id, or SAFE_MODE_NODE for the built-in wait for safe mode to end. */
+    readonly id: string;
+    readonly startedAt: number;
+    /**
+     * Every unit of the node has had all its creeps at once: it spawns no more. Nodes spawn their
+     * missing creeps when they start, not replacements for creeps lost while they run.
+     */
+    readonly formed?: boolean;
+    readonly state?: StepState;
+}
+
+/** One node that ran, and how it ended. */
+export interface PathEntry {
+    readonly node: string;
+    readonly outcome: string;
+    readonly tick: number;
+}
+
+/** How a deployment ended. */
+export type DeploymentEnd = 'ready' | 'done' | 'aborted' | 'cancelled';
+
+/** The running deployment (`cmd.campaign.start`), until it ends. */
+export interface Deployment {
+    /** 1 for the campaign's first deployment, and so on. */
+    readonly number: number;
+    readonly startedAt: number;
+    readonly running: NodeRun;
+    /** The node a safe mode interrupted, for `resume`. */
+    readonly interrupted?: NodeRun;
+    readonly path: readonly PathEntry[];
+    /** The campaign's creeps seen alive, to count spawns and losses. */
+    readonly creeps: readonly string[];
+    readonly spawned: number;
+    readonly lost: number;
+    /** Objectives left when it started (from the target record), for the history. */
+    readonly objectivesAtStart?: number;
+    /** Set by `cmd.campaign.pause`: nothing advances or spawns, units wait at the meeting point. */
+    readonly pausedAt?: number;
+}
+
+/** A finished deployment, kept in the campaign's history. */
+export interface DeploymentRecord {
+    readonly number: number;
+    readonly startedAt: number;
+    readonly endedAt: number;
+    readonly end: DeploymentEnd;
+    readonly reason: string;
+    readonly path: readonly PathEntry[];
+    readonly spawned: number;
+    readonly lost: number;
+    /** Objectives destroyed during it, if the target was seen at both ends. */
+    readonly destroyed?: number;
+    /** Creeps alive when it ended. */
+    readonly survivors: number;
+}
+
 export interface Campaign {
     readonly id: string;
     readonly targetRoom: RoomName;
@@ -159,4 +222,10 @@ export interface Campaign {
     readonly check?: CampaignCheck;
     /** The campaign panel, while it's on (`cmd.campaign.visuals`). */
     readonly display?: { readonly room: RoomName; readonly until: number };
+    /** While active. */
+    readonly deployment?: Deployment;
+    /** Deployments so far (including a running one). */
+    readonly deployments?: number;
+    /** The last HISTORY_LENGTH deployments, oldest first. */
+    readonly history?: readonly DeploymentRecord[];
 }

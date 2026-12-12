@@ -136,7 +136,7 @@ describe('executeIntents', () => {
 
     test('runs combat intents', () => {
         const fighter = creep as unknown as Record<string, unknown>;
-        for (const method of ['attack', 'rangedAttack', 'heal', 'rangedHeal', 'rangedMassAttack', 'attackController', 'reserveController']) {
+        for (const method of ['attack', 'rangedAttack', 'heal', 'rangedHeal', 'rangedMassAttack', 'attackController', 'reserveController', 'dismantle']) {
             fighter[method] = jest.fn(() => OK);
         }
         objects['ctrl'] = mockInstanceOf<StructureController>({ id: 'ctrl' });
@@ -149,9 +149,10 @@ describe('executeIntents', () => {
             { kind: 'rangedMassAttack', creepName: 'c1' },
             { kind: 'attackController', creepName: 'c1', targetId: ctrl },
             { kind: 'reserveController', creepName: 'c1', targetId: ctrl },
+            { kind: 'dismantle', creepName: 'c1', targetId: hostileId as unknown as Id<Structure> },
             { kind: 'rangedMassAttack', creepName: 'gone' },
         ]);
-        expect(results.map(r => r.code)).toEqual([OK, OK, OK, OK, OK, OK, OK, ERR_NOT_FOUND]);
+        expect(results.map(r => r.code)).toEqual([OK, OK, OK, OK, OK, OK, OK, OK, ERR_NOT_FOUND]);
         expect(fighter.attack).toHaveBeenCalledWith(objects[hostileId]);
     });
 });

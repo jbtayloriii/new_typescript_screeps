@@ -30,6 +30,8 @@ export interface BaseTickInput {
     readonly intel: IntelMap;
     /** All directives (the base runs the active ones assigned to it). */
     readonly directives: DirectiveMap;
+    /** All campaigns (the base runs the active ones it leads). */
+    readonly campaigns?: TaskContext['campaigns'];
 }
 
 type ByTask = ReadonlyMap<string, readonly MyCreepSnapshot[]>;
@@ -44,6 +46,7 @@ function contextFor(input: BaseTickInput, economy: EconomySummary, creeps: reado
         economy,
         intel: input.intel,
         directives: input.directives,
+        campaigns: input.campaigns ?? {},
     };
 }
 
@@ -66,7 +69,9 @@ export function reconcileTasks(input: BaseTickInput): TaskChanges {
     }
     const assigned = Object.values(input.directives)
         .filter(d => d.status === 'active' && d.baseRoomName === input.home.name);
-    const planned = planTasks({ ...input, tasks: kept, creepsByTask: byTask, directives: assigned });
+    const led = Object.values(input.campaigns ?? {})
+        .filter(c => c.status === 'active' && c.leadBase === input.home.name);
+    const planned = planTasks({ ...input, tasks: kept, creepsByTask: byTask, directives: assigned, campaigns: led });
     return { remove: [...finished, ...planned.remove], create: planned.create };
 }
 

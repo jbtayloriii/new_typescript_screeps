@@ -1,0 +1,167 @@
+import { describe, expect, test } from '@jest/globals';
+import { aCampaign, aTargetRecord, campaignMemory, deployedAt } from 'testing/builders/campaign';
+import { aRoom } from 'testing/builders/room_snapshot_builder';
+import { worldOf } from 'testing/builders/world';
+import { RoomSnapshot } from 'snapshot/types';
+import { endDeployment, HISTORY_LENGTH, MAX_DEPLOYMENT_TICKS, planCampaigns, startDeployment } from './run';
+import { Campaign, DeploymentRecord, SAFE_MODE_NODE } from './types';
+
+const home = (tick: number) => aRoom('W1N1').withTick(tick).withRcl(4).withSpawn(10, 10).build();
+
+/** Their room, visible: a spawn (so the goal isn't met), and safe mode if given. */
+const target = (safeMode?: number) => aRoom('W3N1')
+    .withRcl(5, { my: false, owner: 'them', ...(safeMode ? { safeMode } : {}) })
+    .withSpawn(25, 25, { owner: 'other' })
+    .build();
+
+/** The main unit gathered at the meeting point (W2N1 5,25). */
+const gathered = () => aRoom('W2N1')
+    .withMyCreep('m1', 5, 26, { memory: campaignMemory('melee', 'main') })
+    .withMyCreep('h1', 6, 25, { memory: campaignMemory('healer', 'main') })
+    .build();
+
+function run(c: Campaign, tick: number, ...rooms: RoomSnapshot[]) {
+    const changes = planCampaigns({ world: worldOf([home(tick), ...rooms]), intel: {}, campaigns: [c] });
+    const patch = changes.updates[0]?.patch ?? {};
+    return { changes, patch, d: patch.deployment, events: changes.events.map(e => `${e.kind} ${e.note}`) };
+}
+
+describe('planCampaigns', () => {
+    test('only active campaigns run', () => {
+        expect(run(aCampaign(), 100).changes.updates).toEqual([]);
+    });
+
+    test('a scout node with a fresh target ends at once, and the next node starts', () => {
+        const c = deployedAt(aCampaign({ target: aTargetRecord(1000) }), { id: 'scout' }, 1000);
+        const { d, events } = run(c, 1050);
+        expect(d?.running).toEqual({ id: 'group', startedAt: 1050 });
+        expect(d?.path).toEqual([{ node: 'scout', outcome: 'success', tick: 1050 }]);
+        expect(events).toEqual(['campaignNode scout success (seen 50 ticks ago) → group']);
+    });
+
+    test('counts the creeps spawned and lost', () => {
+        const c = deployedAt(aCampaign(), { id: 'group' }, 100, { creeps: ['m0', 'm1'], spawned: 2, lost: 0 });
+        const { d } = run(c, 150, aRoom('W2N1')
+            .withMyCreep('m1', 5, 26, { memory: campaignMemory('melee', 'main') })
+            .withMyCreep('h1', 30, 30, { memory: campaignMemory('healer', 'main') })
+            .withMyCreep('other', 30, 31)
+            .build());
+        expect(d).toMatchObject({ creeps: ['m1', 'h1'], spawned: 3, lost: 1 });
+    });
+
+    test('group: success once all its units are there; the node is formed once they exist', () => {
+        const c = deployedAt(aCampaign(), { id: 'group' }, 100);
+        expect(run(c, 150, gathered()).d?.running).toEqual({ id: 'attack', startedAt: 150 });
+
+        const halfway = aRoom('W2N1').withMyCreep('m1', 5, 26, { memory: campaignMemory('melee', 'main') }).build();
+        expect(run(c, 150, halfway).d?.running).toEqual({ id: 'group', startedAt: 100 });
+        const far = aRoom('W2N1')
+            .withMyCreep('m1', 5, 26, { memory: campaignMemory('melee', 'main') })
+            .withMyCreep('h1', 30, 25, { memory: campaignMemory('healer', 'main') })
+            .build();
+        expect(run(c, 150, far).d?.running).toEqual({ id: 'group', startedAt: 100, formed: true });
+    });
+
+    test('the goal met with vision: done, whatever is running, and recorded', () => {
+        const c = deployedAt(aCampaign({ target: aTargetRecord(90) }), { id: 'attack', formed: true }, 100,
+            { objectivesAtStart: 1, creeps: ['m1', 'h1'], spawned: 2 });
+        const { patch, changes, events } = run(c, 400, aRoom('W3N1').withRcl(5, { my: false, owner: 'them' }).build(), gathered());
+        expect(patch).toMatchObject({ status: 'done', endedAt: 400, deployment: undefined });
+        expect(patch.history).toEqual([{
+            number: 1, startedAt: 100, endedAt: 400, end: 'done', reason: 'goal met', path: [],
+            spawned: 2, lost: 0, destroyed: 1, survivors: 2,
+        }]);
+        expect(events).toEqual(['campaignDone deployment 1 done: goal met']);
+        expect(changes.done.map(x => x.id)).toEqual(['c1']);
+    });
+
+    test('an attack whose units are gone fails: back to ready, by the default edge', () => {
+        const c = deployedAt(aCampaign(), { id: 'attack', formed: true, startedAt: 200 }, 100, { creeps: ['m1'] });
+        const { patch, events } = run(c, 300, target());
+        expect(patch).toMatchObject({ status: 'ready', deployment: undefined });
+        expect(patch.history?.[0]).toMatchObject({
+            end: 'ready', reason: 'attack failed (units lost)', lost: 1, survivors: 0,
+            path: [{ node: 'attack', outcome: 'failed', tick: 300 }],
+        });
+        expect(events).toEqual(['campaignNode attack failed (units lost) → ready', 'campaignReady deployment 1 ready: attack failed (units lost)']);
+    });
+
+    test("the target's safe mode interrupts an attack; the wait resumes it afterwards", () => {
+        const c = deployedAt(aCampaign(), { id: 'attack', formed: true, startedAt: 150, state: { mode: 'engage', retreats: 1, stalls: 0 } }, 100);
+        const first = run(c, 200, target(500), gathered());
+        expect(first.d?.running).toEqual({ id: SAFE_MODE_NODE, startedAt: 200 });
+        expect(first.d?.interrupted).toMatchObject({ id: 'attack', startedAt: 150, state: { retreats: 1 } });
+        expect(first.events).toEqual(['campaignNode attack safeMode (until 700) → wait for safe mode to end']);
+
+        const waiting = { ...c, deployment: first.d! };
+        expect(run(waiting, 600, target(100), gathered()).d?.running.id).toBe(SAFE_MODE_NODE);
+        const after = run(waiting, 700, target(), gathered());
+        // Its saved state is back, and the wait doesn't count towards its time.
+        expect(after.d?.running).toMatchObject({ id: 'attack', startedAt: 650, state: { retreats: 1 } });
+        expect(after.d?.interrupted).toBeUndefined();
+        expect(after.events).toEqual(['campaignNode safe mode over: resume attack']);
+    });
+
+    test('an explicit safeMode edge still saves the node for resume', () => {
+        const plan = aCampaign().plan;
+        const c = deployedAt(aCampaign({
+            plan: {
+                ...plan,
+                nodes: [
+                    ...plan.nodes.slice(0, 2),
+                    { ...plan.nodes[2], next: { safeMode: 'hold' } },
+                    { id: 'hold', kind: 'wait', units: ['main'], params: { ticks: 10 }, next: { success: 'resume' } },
+                ],
+            },
+        }), { id: 'attack', formed: true }, 100);
+        const held = run(c, 200, target(500), gathered()).d!;
+        expect(held.running).toEqual({ id: 'hold', startedAt: 200 });
+        expect(held.interrupted?.id).toBe('attack');
+        const resumed = run({ ...c, deployment: held }, 210, target(490), gathered()).d!;
+        expect(resumed.running).toMatchObject({ id: 'attack', startedAt: 100, formed: true });
+    });
+
+    test("a node's timeout", () => {
+        const plan = aCampaign().plan;
+        const c = deployedAt(aCampaign({ plan: { ...plan, nodes: [plan.nodes[0], { ...plan.nodes[1], timeout: 50 }, plan.nodes[2]] } }),
+            { id: 'group' }, 100);
+        expect(run(c, 149).d?.running.id).toBe('group');
+        expect(run(c, 150).patch).toMatchObject({ status: 'ready', history: [{ reason: 'group timeout (50 ticks)' }] });
+    });
+
+    test('the deployment time limit ends it, whatever runs', () => {
+        const c = deployedAt(aCampaign(), { id: 'group' }, 100);
+        expect(run(c, 100 + MAX_DEPLOYMENT_TICKS).patch).toMatchObject({ status: 'ready', history: [{ reason: `time limit (${MAX_DEPLOYMENT_TICKS} ticks)` }] });
+    });
+
+    test('nothing advances while paused (the goal is still checked)', () => {
+        const c = deployedAt(aCampaign({ target: aTargetRecord(1000) }), { id: 'scout' }, 1000, { pausedAt: 1010 });
+        expect(run(c, 1050).d?.running.id).toBe('scout');
+        expect(run(c, 1050, aRoom('W3N1').build()).patch.status).toBe('done');
+    });
+});
+
+describe('startDeployment and endDeployment', () => {
+    test('numbered, from the start node, with survivors and the objectives left', () => {
+        const c = aCampaign({ deployments: 2, target: aTargetRecord(50) });
+        expect(startDeployment(c, 100, ['m1'])).toEqual({
+            status: 'active',
+            deployments: 3,
+            deployment: {
+                number: 3, startedAt: 100, running: { id: 'scout', startedAt: 100 }, path: [], creeps: ['m1'], spawned: 0, lost: 0,
+                objectivesAtStart: 1,
+            },
+        });
+    });
+
+    test(`the history keeps the last ${HISTORY_LENGTH}`, () => {
+        const old: DeploymentRecord[] = Array.from({ length: HISTORY_LENGTH }, (_, i) => ({
+            number: i + 1, startedAt: i, endedAt: i, end: 'ready', reason: 'x', path: [], spawned: 0, lost: 0, survivors: 0,
+        }));
+        const c = deployedAt(aCampaign({ history: old }), { id: 'group' }, 100, { number: 6 });
+        const patch = endDeployment(c, 'aborted', 'aborted from the console', 200);
+        expect(patch.status).toBe('ready');
+        expect(patch.history?.map(h => h.number)).toEqual([2, 3, 4, 5, 6]);
+        expect(endDeployment(c, 'cancelled', 'x', 200)).toMatchObject({ status: 'cancelled', endedAt: 200 });
+    });
+});

@@ -1,0 +1,219 @@
+import { IntelMap } from "intel/types";
+import { JournalEvent, JournalEventKind } from "journal/types";
+import { hostileSafeModeEnd } from "military/safe_mode";
+import { MyCreepSnapshot } from "snapshot/types";
+import { WorldSnapshot } from "snapshot/world";
+import { RUNTIMES } from "./kinds";
+import { RunContext } from "./kinds/runtime";
+import { resolveEdge, SAFE_MODE_WAIT } from "./plan";
+import { objectivesFor, objectivesLeft } from "./target";
+import { Campaign, Deployment, DeploymentEnd, DeploymentRecord, NodeRun, PlanNode, READY, RESUME, SAFE_MODE_NODE, StepKind } from "./types";
+import { campaignCreeps, isNodeComplete } from "./units";
+
+/** A deployment ends (back to ready) after this long, whatever is running: about two creep lives. */
+export const MAX_DEPLOYMENT_TICKS = 2 * CREEP_LIFE_TIME;
+/** Finished deployments kept in a campaign's history. */
+export const HISTORY_LENGTH = 5;
+/** Step kinds that send units into the target room, so the target's safe mode interrupts them. */
+const SENDS_UNITS_IN: ReadonlySet<StepKind> = new Set<StepKind>(['attack', 'dismantle', 'starve']);
+
+export interface CampaignChanges {
+    readonly updates: readonly { readonly id: string; readonly patch: Partial<Campaign> }[];
+    readonly events: readonly JournalEvent[];
+    /** Campaigns that met their goal, so the target can be looted. */
+    readonly done: readonly Campaign[];
+}
+
+export function campaignEvent(c: Campaign, tick: number, kind: JournalEventKind, note: string): JournalEvent {
+    return { tick, kind, room: c.targetRoom, campaign: c.id, base: c.leadBase, note };
+}
+
+/** The patch that starts a deployment at the plan's start node. `creeps`: survivors that count. */
+export function startDeployment(c: Campaign, tick: number, creeps: readonly string[]): Partial<Campaign> {
+    const number = (c.deployments ?? 0) + 1;
+    const deployment: Deployment = {
+        number,
+        startedAt: tick,
+        running: { id: c.plan.start, startedAt: tick },
+        path: [],
+        creeps: [...creeps],
+        spawned: 0,
+        lost: 0,
+        ...(c.target ? { objectivesAtStart: objectivesLeft(c.target).length } : {}),
+    };
+    return { status: 'active', deployment, deployments: number };
+}
+
+/**
+ * The patch that ends the running deployment, recording it in the history: `done` (goal met),
+ * back to `ready` (the plan said so, or `aborted`), or `cancelled`.
+ */
+export function endDeployment(c: Campaign, end: DeploymentEnd, reason: string, tick: number): Partial<Campaign> {
+    const d = c.deployment;
+    const status = end === 'done' ? 'done' : end === 'cancelled' ? 'cancelled' : 'ready';
+    const ended = end === 'done' || end === 'cancelled' ? { endedAt: tick } : {};
+    if (!d) {
+        return { status, ...ended };
+    }
+    const left = end === 'done' ? 0 : c.target ? objectivesLeft(c.target).length : undefined;
+    const record: DeploymentRecord = {
+        number: d.number,
+        startedAt: d.startedAt,
+        endedAt: tick,
+        end,
+        reason,
+        path: d.path,
+        spawned: d.spawned,
+        lost: d.lost,
+        ...(d.objectivesAtStart !== undefined && left !== undefined ? { destroyed: d.objectivesAtStart - left } : {}),
+        survivors: d.creeps.length,
+    };
+    return { status, ...ended, deployment: undefined, history: [...(c.history ?? []), record].slice(-HISTORY_LENGTH) };
+}
+
+/** The journal event for a deployment's end. */
+export function endEvent(c: Campaign, end: DeploymentEnd, reason: string, tick: number): JournalEvent {
+    const kind: JournalEventKind = end === 'done' ? 'campaignDone' : end === 'cancelled' ? 'campaignCancelled' : 'campaignReady';
+    const number = c.deployment ? `deployment ${c.deployment.number} ` : '';
+    return campaignEvent(c, tick, kind, `${number}${end}: ${reason}`);
+}
+
+/**
+ * Runs the active campaigns' deployments for this tick (docs/CAMPAIGNS.md, "How it runs"). Pure:
+ * returns patches and journal events. Per campaign, in order:
+ * 1. Counts creeps spawned and lost.
+ * 2. Goal met (a visible target with no objectives left): `done`, whatever is running.
+ * 3. Paused: nothing else.
+ * 4. Past MAX_DEPLOYMENT_TICKS: back to `ready`.
+ * 5. The built-in safe mode wait: `resume` once the target's safe mode is off.
+ * 6. The running node: `formed` once all its units' creeps exist; then its outcome, if any:
+ *    `safeMode` (a node sending units into the target, while it's in safe mode), `timeout`, or
+ *    whatever its step's `advance` says. The outcome's edge fires: the next node starts, the
+ *    safe mode wait starts (saving the node for `resume`), or the deployment ends.
+ */
+export function planCampaigns(input: { readonly world: WorldSnapshot; readonly intel: IntelMap; readonly campaigns: readonly Campaign[] }): CampaignChanges {
+    const updates: { id: string; patch: Partial<Campaign> }[] = [];
+    const events: JournalEvent[] = [];
+    const done: Campaign[] = [];
+    for (const c of input.campaigns) {
+        if (c.status !== 'active' || !c.deployment) {
+            continue;
+        }
+        const result = runDeployment(c, c.deployment, campaignCreeps(input.world.myCreeps, c.id), input.world, input.intel);
+        updates.push({ id: c.id, patch: result.patch });
+        events.push(...result.events);
+        if (result.patch.status === 'done') {
+            done.push(c);
+        }
+    }
+    return { updates, events, done };
+}
+
+function runDeployment(c: Campaign, before: Deployment, creeps: readonly MyCreepSnapshot[], world: WorldSnapshot, intel: IntelMap):
+    { patch: Partial<Campaign>; events: JournalEvent[] } {
+    const tick = world.tick;
+    const events: JournalEvent[] = [];
+    const names = creeps.map(cr => cr.name);
+    const known = new Set(before.creeps);
+    const alive = new Set(names);
+    let d: Deployment = {
+        ...before,
+        creeps: names,
+        spawned: before.spawned + names.filter(n => !known.has(n)).length,
+        lost: before.lost + before.creeps.filter(n => !alive.has(n)).length,
+    };
+    const end = (how: DeploymentEnd, reason: string, deployment: Deployment = d) => {
+        const current = { ...c, deployment };
+        events.push(endEvent(current, how, reason, tick));
+        return { patch: endDeployment(current, how, reason, tick), events };
+    };
+
+    const room = world.getRoom(c.targetRoom);
+    if (room && objectivesFor(c.goal, room).length === 0) {
+        return end('done', 'goal met');
+    }
+    if (d.pausedAt !== undefined) {
+        return { patch: { deployment: d }, events };
+    }
+    if (tick - d.startedAt >= MAX_DEPLOYMENT_TICKS) {
+        return end('ready', `time limit (${MAX_DEPLOYMENT_TICKS} ticks)`);
+    }
+
+    const safeModeEnd = hostileSafeModeEnd(c.targetRoom, world, intel);
+    const run = d.running;
+    if (run.id === SAFE_MODE_NODE) {
+        if (safeModeEnd !== undefined) {
+            return { patch: { deployment: d }, events };
+        }
+        const resumed = d.interrupted;
+        if (!resumed) {
+            return end('ready', 'nothing to resume after safe mode');
+        }
+        // The wait doesn't count towards the interrupted node's timeout.
+        d = {
+            ...d,
+            running: { ...resumed, startedAt: resumed.startedAt + (tick - run.startedAt) },
+            interrupted: undefined,
+            path: [...d.path, { node: SAFE_MODE_NODE, outcome: 'success', tick }],
+        };
+        events.push(campaignEvent(c, tick, 'campaignNode', `safe mode over: resume ${resumed.id}`));
+        return { patch: { deployment: d }, events };
+    }
+
+    const node = c.plan.nodes.find(n => n.id === run.id);
+    const runtime = node ? RUNTIMES[node.kind] : undefined;
+    if (!node || !runtime) {
+        return end('ready', node ? `${node.kind} steps can't run yet` : `node ${run.id} is gone`);
+    }
+    let current: NodeRun = !run.formed && isNodeComplete(c, node, creeps) ? { ...run, formed: true } : run;
+    const ctx: RunContext = { world, intel, creeps };
+    let outcome: string | undefined;
+    let note: string | undefined;
+    if (SENDS_UNITS_IN.has(node.kind) && safeModeEnd !== undefined) {
+        outcome = 'safeMode';
+        note = `until ${safeModeEnd}`;
+    } else if (node.timeout !== undefined && tick - current.startedAt >= node.timeout) {
+        outcome = 'timeout';
+        note = `${node.timeout} ticks`;
+    } else {
+        const advanced = runtime.advance(node, current, c, ctx);
+        if (advanced.state) {
+            current = { ...current, state: advanced.state };
+        }
+        outcome = advanced.outcome;
+        note = advanced.note;
+    }
+    d = { ...d, running: current };
+    if (!outcome) {
+        return { patch: { deployment: d }, events };
+    }
+    return fire(c, d, node, outcome, note, tick, events, end);
+}
+
+/** Follows the edge for a node's outcome. */
+function fire(c: Campaign, d: Deployment, node: PlanNode, outcome: string, note: string | undefined, tick: number,
+    events: JournalEvent[], end: (how: DeploymentEnd, reason: string, deployment: Deployment) => { patch: Partial<Campaign>; events: JournalEvent[] }):
+    { patch: Partial<Campaign>; events: JournalEvent[] } {
+    const target = resolveEdge(c.plan, node, outcome);
+    const what = `${node.id} ${outcome}${note ? ` (${note})` : ''}`;
+    const path = [...d.path, { node: node.id, outcome, tick }];
+    const shown = target === SAFE_MODE_WAIT ? 'wait for safe mode to end' : target;
+    events.push(campaignEvent(c, tick, 'campaignNode', `${what} → ${shown}`));
+    let next: Deployment = { ...d, path };
+    if (target === READY) {
+        return end('ready', what, next);
+    }
+    if (target === SAFE_MODE_WAIT) {
+        next = { ...next, interrupted: d.running, running: { id: SAFE_MODE_NODE, startedAt: tick } };
+    } else if (target === RESUME) {
+        if (!d.interrupted) {
+            return end('ready', `${what}, with nothing to resume`, next);
+        }
+        next = { ...next, running: d.interrupted, interrupted: undefined };
+    } else {
+        // An explicit safeMode edge still saves the node, for a later `resume`.
+        const interrupted = outcome === 'safeMode' ? { interrupted: d.running } : {};
+        next = { ...next, ...interrupted, running: { id: target, startedAt: tick } };
+    }
+    return { patch: { deployment: next }, events };
+}

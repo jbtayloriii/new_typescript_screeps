@@ -68,6 +68,8 @@ export function executeIntent(intent: Intent): IntentReturnCode {
             return withCreepAndTarget(intent.creepName, intent.targetId, (c, t) => c.heal(t));
         case 'rangedHeal':
             return withCreepAndTarget(intent.creepName, intent.targetId, (c, t) => c.rangedHeal(t));
+        case 'dismantle':
+            return withCreepAndTarget(intent.creepName, intent.targetId, (c, t) => c.dismantle(t));
         case 'rangedMassAttack': {
             const creep = Game.creeps[intent.creepName];
             if (!creep) return ERR_NOT_FOUND;

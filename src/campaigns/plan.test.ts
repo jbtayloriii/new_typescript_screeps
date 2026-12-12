@@ -61,11 +61,17 @@ describe('checkPlan', () => {
     const problems = (c: Campaign) => checkPlan(c).problems;
     const warnings = (c: Campaign) => checkPlan(c).warnings;
 
-    test('every template passes, for every profile', () => {
+    test('every template passes, apart from steps that can\'t run yet', () => {
         for (const template of TEMPLATE_NAMES) {
             const { plan, units } = fromTemplate(template, undefined, 0);
-            expect(checkPlan(campaign(plan, { units }))).toEqual({ problems: [], warnings: [] });
+            const result = checkPlan(campaign(plan, { units }));
+            expect(result.warnings).toEqual([]);
+            expect(result.problems.filter(p => !p.includes('can\'t run yet'))).toEqual([]);
         }
+        expect(checkPlan(campaign(fromTemplate('assault', undefined, 0).plan, { units: fromTemplate('assault', undefined, 0).units })))
+            .toEqual({ problems: [], warnings: [] });
+        expect(problems(campaign(fromTemplate('siege', undefined, 0).plan, { units: fromTemplate('siege', undefined, 0).units })))
+            .toEqual(['node dismantle: dismantle steps can\'t run yet (docs/CAMPAIGNS.md "Suggested order", step 5)']);
     });
 
     test('an empty plan, a missing start, duplicate ids', () => {

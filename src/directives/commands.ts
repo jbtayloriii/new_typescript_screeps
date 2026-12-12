@@ -50,8 +50,8 @@ export const HELP = `Directives (empire-level goals):
   cmd.evaluate(room, { base?, x?, y? })   dry run of a claim: spawn tile, distances, checks
   cmd.loot(room, { base? })            carry a room's loose energy home (containers, ruins, tombstones,
                                        drops); waits while it's defended. Attacks loot automatically.
-  cmd.attack(room, { base?, size? })   send a squad to clear a room (default 4 creeps); scouts it first
-                                       if intel is over 1500 ticks old. cmd.list shows what intel says
+  cmd.attack(room, { base?, size? })   attack a room's spawns and towers: an assault campaign (cmd.campaign.help()),
+                                       checked and started. size: that many creeps (else sized from intel)
   cmd.defend(room, { base?, size? })   send a squad to keep a room clear (default 2)
   cmd.escort(id, { size? })            guard another directive's creeps (e.g. a claim)
   cmd.list(includeEnded?)              list directives

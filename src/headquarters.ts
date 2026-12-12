@@ -5,7 +5,7 @@ import { MyCreepSnapshot } from "snapshot/types";
 import { WorldSnapshot } from "snapshot/world";
 import { recordIntel, roomsNeedingIntel } from "intel/record_intel";
 import { DirectiveStore } from "directives/store";
-import { BaseSummary, DirectivePlanInput, planDirectives } from "directives/planning";
+import { AUTO_LOOT_MIN_ENERGY, BaseSummary, DirectivePlanInput, planDirectives } from "directives/planning";
 import { getMyStructures } from "snapshot/queries";
 import { homeThreats } from "military/home_defense";
 import { Intent } from "intents/types";
@@ -14,6 +14,7 @@ import { CampaignStore } from "campaigns/store";
 import { campaignPanelsIn, roomsWithCampaignPanels } from "campaigns/panel";
 import { campaignMarkers, isDisplayed } from "campaigns/markers";
 import { refreshCampaignTargets } from "campaigns/target";
+import { planCampaigns } from "campaigns/run";
 import { layoutHud } from "visuals/layout";
 import { renderCommands } from "visuals/render";
 import { DestroyedEvent, hostileSafeModeEvents, recordEvent, structuresLostEvents } from "journal/journal";
@@ -73,7 +74,9 @@ export class Headquarters {
       Memory.intel[roomName] = recordIntel(world.getRoom(roomName)!, Memory.intel[roomName]);
     }
     // Campaigns keep their own record of their targets: objectives, the breach, the way in.
-    refreshCampaignTargets(new CampaignStore(Memory), world, Memory.intel);
+    const campaigns = new CampaignStore(Memory);
+    refreshCampaignTargets(campaigns, world, Memory.intel);
+    this.runCampaigns(world, campaigns);
 
     // Empire-level goals: flags, finishing, base assignment and automatic remote mining.
     const store = new DirectiveStore(Memory);
@@ -109,18 +112,42 @@ export class Headquarters {
     executeIntents(rehomed.map(({ creep, baseRoomName }) =>
       ({ kind: 'setCreepMemory', creepName: creep.name, patch: { baseRoomName } })));
     tickEachBase(this.bases, (base, roomName) => base.tick(world, byBase.get(roomName) ?? []));
-    this.drawCampaignPanels(world.tick);
+    this.drawCampaignPanels(world);
+  }
+
+  /** Advances the campaigns' deployments (see `planCampaigns`); a campaign that met its goal leaves its target to loot. */
+  private runCampaigns(world: WorldSnapshot, campaigns: CampaignStore): void {
+    const changes = planCampaigns({ world, intel: Memory.intel, campaigns: campaigns.all() });
+    for (const { id, patch } of changes.updates) {
+      campaigns.update(id, patch);
+    }
+    for (const event of changes.events) {
+      recordEvent(Memory, event);
+      if (event.kind !== 'campaignNode') {
+        Logger.warning(`[${event.room}] campaign ${event.campaign}: ${event.note}`);
+      }
+    }
+    const directives = new DirectiveStore(Memory);
+    for (const c of changes.done) {
+      const loot = Memory.intel[c.targetRoom]?.loot ?? 0;
+      const looting = directives.all().some(d => d.type === 'loot' && d.targetRoom === c.targetRoom && !isEnded(d));
+      if (loot >= AUTO_LOOT_MIN_ENERGY && !looting) {
+        directives.add({ type: 'loot', targetRoom: c.targetRoom, source: 'auto', baseRoomName: c.leadBase,
+          reason: `${loot} energy left after campaign ${c.id}` }, world.tick);
+      }
+    }
   }
 
   /**
    * Campaign panels shown in rooms that aren't bases (bases draw theirs in their HUD), and the
    * markers of campaigns whose visuals are on (drawn without vision too, from what they last saw).
    */
-  private drawCampaignPanels(tick: number): void {
+  private drawCampaignPanels(world: WorldSnapshot): void {
+    const tick = world.tick;
     const campaigns = new CampaignStore(Memory).all();
     for (const roomName of roomsWithCampaignPanels(campaigns, tick)) {
       if (!this.bases.has(roomName)) {
-        renderCommands(layoutHud(campaignPanelsIn(campaigns, roomName, tick)), new RoomVisual(roomName));
+        renderCommands(layoutHud(campaignPanelsIn(campaigns, roomName, tick, world.myCreeps)), new RoomVisual(roomName));
       }
     }
     for (const c of campaigns.filter(c => isDisplayed(c, tick))) {

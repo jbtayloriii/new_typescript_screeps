@@ -76,7 +76,7 @@ export class Base {
     replanIfOutdated(room, baseMemory, world.tick, Game.cpu.bucket);
     surveyBase(room, baseMemory, this.remotesToSurvey());
 
-    const shared = { world, home, baseMemory, creeps, intel: Memory.intel, directives: Memory.directives };
+    const shared = { world, home, baseMemory, creeps, intel: Memory.intel, directives: Memory.directives, campaigns: Memory.campaigns };
 
     // Remove finished tasks and create missing ones before deciding anything else.
     const store = new TaskStore(Memory);
@@ -99,7 +99,7 @@ export class Base {
       renderCommands(overlay, new RoomVisual(this.roomName));
     }
     // Campaign panels (cmd.campaign.visuals) stack under the base's own panels.
-    const campaignPanels = campaignPanelsIn(new CampaignStore(Memory).all(), this.roomName, world.tick);
+    const campaignPanels = campaignPanelsIn(new CampaignStore(Memory).all(), this.roomName, world.tick, world.myCreeps);
     if ((panels.length > 0 && plan.report) || campaignPanels.length > 0) {
       const hud = panels.length > 0 && plan.report ? buildPanels(plan.report, panels, { used: Game.cpu.getUsed(), bucket: Game.cpu.bucket }) : [];
       renderCommands(layoutHud([...hud, ...campaignPanels]), new RoomVisual(this.roomName));

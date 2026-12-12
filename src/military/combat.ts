@@ -62,7 +62,8 @@ export function chooseTarget(pos: Pos, room: RoomSnapshot, structures: Structure
     return chooseStructure(pos, candidates);
 }
 
-function chooseStructure(pos: Pos, structures: readonly StructureSnapshot[]): CombatTarget | null {
+/** The closest structure in the highest priority tier (towers and cores, spawns, extensions, the rest). */
+export function chooseStructure(pos: Pos, structures: readonly StructureSnapshot[]): CombatTarget | null {
     for (const tier of STRUCTURE_TIERS) {
         const structure = findClosestByRange(pos, structures.filter(s => tier.includes(s.structureType)));
         if (structure) {

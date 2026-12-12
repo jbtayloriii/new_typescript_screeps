@@ -1,6 +1,8 @@
 import { formatAttackIntel, formatDirective } from "directives/commands";
 import { DirectiveStore } from "directives/store";
 import { isEnded } from "directives/types";
+import { recordEvent } from "journal/journal";
+import { MAX_SQUAD_SIZE, squadComposition } from "military/squads";
 import { isValidRoomName, roomLinearDistance } from "utils/room_names";
 import { VISUALS_DURATION } from "visuals/settings";
 import { formatCampaign, formatCampaignLine, formatCheck, formatNodeKind, formatUnit } from "./format";
@@ -8,6 +10,7 @@ import { runCheck } from "./plan";
 import { isStepKind, outcomesOf, STEP_KIND_NAMES, STEP_KINDS } from "./steps";
 import { CampaignStore } from "./store";
 import { needsScout } from "./target";
+import { campaignEvent, endDeployment, endEvent, startDeployment } from "./run";
 import { fromTemplate, isTemplateName, TEMPLATE_NAMES } from "./templates";
 import { Campaign, CampaignGoal, PlanNode, READY, RESUME, StepParams, UNIT_ROLES, UnitSpec } from "./types";
 
@@ -41,11 +44,17 @@ export interface CampaignCommands {
     meet(id: string, room: RoomName, x: number, y: number): string;
     check(id: string): string;
     scout(id: string, opts?: { force?: boolean }): string;
+    start(id: string): string;
+    pause(id: string): string;
+    resume(id: string): string;
+    abort(id: string): string;
     cancel(id: string): string;
+    /** `cmd.attack`: an assault campaign, checked and started in one go. */
+    attack(room: RoomName, opts?: { base?: RoomName; size?: number }): string;
     visuals(id: string, room?: RoomName | 'off'): string;
 }
 
-export const CAMPAIGN_HELP = `Campaigns (docs/CAMPAIGNS.md). Plan, check, then deploy (deploying comes later):
+export const CAMPAIGN_HELP = `Campaigns (docs/CAMPAIGNS.md). Plan, check, then deploy:
   cmd.campaign.new(room, { goal?, template?, base? })   a draft from a template: ${TEMPLATE_NAMES.join(', ')} (default assault)
         goal: 'spawnsTowers' (default), 'allOwned', { kind: 'allOwned', ramparts: true }, or ['tower', 'spawn']
         base: the lead base (default: the closest)
@@ -62,7 +71,11 @@ export const CAMPAIGN_HELP = `Campaigns (docs/CAMPAIGNS.md). Plan, check, then d
   cmd.campaign.meet(id, room, x, y)                     the meeting point (default: the last safe room on the route)
   cmd.campaign.check(id)                                check the plan; ready if it passes
   cmd.campaign.scout(id, { force? })                    scout the target now, from the lead base (if not seen lately)
-  cmd.campaign.cancel(id)
+  cmd.campaign.start(id)                                check, then deploy (again): runs the plan from its start node
+  cmd.campaign.pause(id) / resume(id)                   hold everything at the meeting point, then carry on
+  cmd.campaign.abort(id)                                end this deployment: back to ready (survivors wait at home)
+  cmd.campaign.cancel(id)                               give up on the campaign
+  cmd.attack(room, { base?, size? })                    shortcut: an assault campaign, checked and started
   cmd.campaign.visuals(id, room? | 'off')               the campaign panel in a room (default: the lead base), and its
                                                         markers in the target and meeting rooms`;
 
@@ -167,34 +180,41 @@ export function createCampaignCommands(getMemory: () => Memory, getTick: () => n
         return `${id}: ${what}. Draft until cmd.campaign.check('${id}') passes.`;
     }
 
-    return {
+    /** A new draft from a template, or why not. */
+    function create(room: RoomName, opts: { goal?: GoalInput; template?: string; base?: RoomName }): { c: Campaign; profile: string } | string {
+        if (!isValidRoomName(room)) {
+            return `Invalid room name: ${room}`;
+        }
+        const memory = getMemory();
+        const bases = Object.keys(memory.bases_v3);
+        if (opts.base !== undefined && !memory.bases_v3[opts.base]) {
+            return `Not a base: ${opts.base}`;
+        }
+        const leadBase = opts.base ?? [...bases].sort((a, b) =>
+            roomLinearDistance(a, room) - roomLinearDistance(b, room) || a.localeCompare(b))[0];
+        if (!leadBase) {
+            return 'No bases to run a campaign from.';
+        }
+        const template = opts.template ?? 'assault';
+        if (!isTemplateName(template)) {
+            return `Unknown template ${template}. Templates: ${TEMPLATE_NAMES.join(', ')}.`;
+        }
+        const goal = parseGoal(opts.goal);
+        if (typeof goal === 'string') {
+            return goal;
+        }
+        const { plan, units, profile } = fromTemplate(template, memory.intel[room], getTick());
+        const c = store().add({ targetRoom: room, template, goal, leadBase, helpers: 'auto', units, plan }, getTick());
+        return { c, profile };
+    }
+
+    const commands: CampaignCommands = {
         help: () => `${CAMPAIGN_HELP}\nStep kinds:\n${describeStepKinds().split('\n').map(l => `  ${l}`).join('\n')}`,
 
         new(room, opts = {}) {
-            if (!isValidRoomName(room)) {
-                return `Invalid room name: ${room}`;
-            }
-            const memory = getMemory();
-            const bases = Object.keys(memory.bases_v3);
-            if (opts.base !== undefined && !memory.bases_v3[opts.base]) {
-                return `Not a base: ${opts.base}`;
-            }
-            const leadBase = opts.base ?? [...bases].sort((a, b) =>
-                roomLinearDistance(a, room) - roomLinearDistance(b, room) || a.localeCompare(b))[0];
-            if (!leadBase) {
-                return 'No bases to run a campaign from.';
-            }
-            const template = opts.template ?? 'assault';
-            if (!isTemplateName(template)) {
-                return `Unknown template ${template}. Templates: ${TEMPLATE_NAMES.join(', ')}.`;
-            }
-            const goal = parseGoal(opts.goal);
-            if (typeof goal === 'string') {
-                return goal;
-            }
-            const { plan, units, profile } = fromTemplate(template, memory.intel[room], getTick());
-            const c = store().add({ targetRoom: room, template, goal, leadBase, helpers: 'auto', units, plan }, getTick());
-            return `Created ${c.id} (target looks ${profile}; units sized to that):\n${formatCampaign(c, getTick())}`;
+            const created = create(room, opts);
+            return typeof created === 'string' ? created
+                : `Created ${created.c.id} (target looks ${created.profile}; units sized to that):\n${formatCampaign(created.c, getTick())}`;
         },
 
         show(id) {
@@ -350,8 +370,117 @@ export function createCampaignCommands(getMemory: () => Memory, getTick: () => n
             if (c.status === 'done' || c.status === 'cancelled') {
                 return `${id} is already ${c.status}.`;
             }
-            store().update(id, { status: 'cancelled', endedAt: getTick(), display: undefined });
+            if (c.deployment) {
+                const reason = 'cancelled from the console';
+                recordEvent(getMemory(), endEvent(c, 'cancelled', reason, getTick()));
+                store().update(id, { ...endDeployment(c, 'cancelled', reason, getTick()), display: undefined });
+            } else {
+                store().update(id, { status: 'cancelled', endedAt: getTick(), display: undefined });
+            }
             return `Cancelled ${id}.`;
+        },
+
+        start(id) {
+            const c = store().get(id);
+            if (!c) {
+                return `No campaign ${id}`;
+            }
+            if (c.status === 'active') {
+                return `${id} is already deployed (deployment ${c.deployment?.number}, running ${c.deployment?.running.id}).`;
+            }
+            if (c.status === 'done' || c.status === 'cancelled') {
+                return `${id} is ${c.status}.`;
+            }
+            const memory = getMemory();
+            if (!memory.bases_v3[c.leadBase]) {
+                return `${id}: its lead base ${c.leadBase} isn't a base any more.`;
+            }
+            const tick = getTick();
+            const check = runCheck(c, tick);
+            if (check.problems.length > 0) {
+                const updated = store().update(id, { check, status: 'draft' })!;
+                return formatCheck(updated, formatAttackIntel(memory.intel[c.targetRoom], tick), tick);
+            }
+            // Creeps left from the last deployment count towards the units.
+            const survivors = Object.entries(memory.creeps ?? {}).filter(([, m]) => m.campaign === id).map(([name]) => name);
+            const updated = store().update(id, { check, ...startDeployment(c, tick, survivors) })!;
+            const left = survivors.length > 0 ? `, with ${survivors.length} creeps left from before` : '';
+            recordEvent(memory, campaignEvent(updated, tick, 'campaignStart', `deployment ${updated.deployments} from ${c.plan.start}${left}`));
+            const scout = needsScout(c, tick) ? 'it will scout the target first' : 'the target was seen lately, so it won\'t scout';
+            const warnings = check.warnings.length > 0 ? `\n${check.warnings.map(w => `  ! ${w}`).join('\n')}` : '';
+            return `${id}: deployment ${updated.deployments} started at ${c.plan.start}${left}; ${scout}.${warnings}`;
+        },
+
+        pause(id) {
+            const c = store().get(id);
+            const d = c?.deployment;
+            if (!c || !d) {
+                return c ? `${id} isn't deployed.` : `No campaign ${id}`;
+            }
+            if (d.pausedAt !== undefined) {
+                return `${id} is already paused (since t${d.pausedAt}).`;
+            }
+            store().update(id, { deployment: { ...d, pausedAt: getTick() } });
+            return `${id} paused: its creeps wait at the meeting point, and nothing spawns. cmd.campaign.resume('${id}') to carry on.`;
+        },
+
+        resume(id) {
+            const c = store().get(id);
+            const d = c?.deployment;
+            if (!c || !d) {
+                return c ? `${id} isn't deployed.` : `No campaign ${id}`;
+            }
+            if (d.pausedAt === undefined) {
+                return `${id} isn't paused.`;
+            }
+            // The pause doesn't count towards the time limits.
+            const paused = getTick() - d.pausedAt;
+            const later = <T extends { startedAt: number }>(r: T): T => ({ ...r, startedAt: r.startedAt + paused });
+            store().update(id, {
+                deployment: {
+                    ...d,
+                    pausedAt: undefined,
+                    startedAt: d.startedAt + paused,
+                    running: later(d.running),
+                    ...(d.interrupted ? { interrupted: later(d.interrupted) } : {}),
+                },
+            });
+            return `${id} resumed after ${paused} ticks.`;
+        },
+
+        abort(id) {
+            const c = store().get(id);
+            if (!c || !c.deployment) {
+                return c ? `${id} isn't deployed.` : `No campaign ${id}`;
+            }
+            const reason = 'aborted from the console';
+            recordEvent(getMemory(), endEvent(c, 'aborted', reason, getTick()));
+            store().update(id, endDeployment(c, 'aborted', reason, getTick()));
+            return `${id}: deployment ${c.deployment.number} aborted; back to ready. Its creeps wait at ${c.leadBase} (cmd.campaign.start('${id}') to go again).`;
+        },
+
+        attack(room, opts = {}) {
+            if (opts.size !== undefined && (!Number.isInteger(opts.size) || opts.size < 1 || opts.size > MAX_SQUAD_SIZE)) {
+                return `Size must be a whole number from 1 to ${MAX_SQUAD_SIZE}: ${opts.size}`;
+            }
+            const live = store().all().find(c => c.targetRoom === room && (c.status === 'active' || c.status === 'ready' || c.status === 'draft'));
+            if (live) {
+                return `Campaign ${live.id} already targets ${room} [${live.status}]: cmd.campaign.show('${live.id}').`;
+            }
+            const created = create(room, { base: opts.base, template: 'assault' });
+            if (typeof created === 'string') {
+                return created;
+            }
+            const { c } = created;
+            if (opts.size !== undefined) {
+                const roles = squadComposition('attack', opts.size);
+                const main: Record<string, number> = {};
+                for (const role of roles) {
+                    main[role] = (main[role] ?? 0) + 1;
+                }
+                store().update(c.id, { units: { ...c.units, main } });
+            }
+            return `Attack on ${room}: campaign ${c.id} (assault, led by ${c.leadBase}).\n${commands.start(c.id)}`;
         },
 
         visuals(id, room) {
@@ -372,6 +501,7 @@ export function createCampaignCommands(getMemory: () => Memory, getTick: () => n
             return `Campaign panel for ${id} on in ${where} for ${VISUALS_DURATION} ticks, with its markers in the target and meeting rooms.`;
         },
     };
+    return commands;
 }
 
 /** Kinds and what they do, for the help text and errors. */

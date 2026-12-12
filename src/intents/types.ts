@@ -30,6 +30,8 @@ export type AttackIntent = { kind: 'attack'; creepName: string; targetId: Id<Cre
 export type RangedAttackIntent = { kind: 'rangedAttack'; creepName: string; targetId: Id<Creep | Structure> };
 export type HealIntent = { kind: 'heal'; creepName: string; targetId: Id<Creep> };
 export type RangedHealIntent = { kind: 'rangedHeal'; creepName: string; targetId: Id<Creep> };
+/** With WORK parts: takes a structure apart, DISMANTLE_POWER hits per WORK. A rampart over it takes the damage first. */
+export type DismantleIntent = { kind: 'dismantle'; creepName: string; targetId: Id<Structure> };
 /** Hits everything hostile within range 3, more the closer it is. Needs no target. */
 export type RangedMassAttackIntent = { kind: 'rangedMassAttack'; creepName: string };
 
@@ -50,6 +52,7 @@ export type CreepIntent =
     | HealIntent
     | RangedHealIntent
     | RangedMassAttackIntent
+    | DismantleIntent
     | SayIntent;
 
 /** Creep intents that act on a target object (everything except move and say). */

@@ -19,6 +19,7 @@ export interface TaskContextOptions {
     readonly economy?: Partial<EconomySummary>;
     readonly intel?: IntelMap;
     readonly directives?: DirectiveMap;
+    readonly campaigns?: TaskContext['campaigns'];
 }
 
 /** A TaskContext for `home` with defaults for everything else. */
@@ -32,5 +33,6 @@ export function aTaskContext(home: RoomSnapshot, opts: TaskContextOptions = {}):
         economy: { mode: 'harvest', incomePerTick: 0, upkeepPerTick: 0, ...opts.economy },
         intel: opts.intel ?? {},
         directives: opts.directives ?? {},
+        campaigns: opts.campaigns ?? {},
     };
 }
