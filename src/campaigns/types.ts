@@ -209,6 +209,12 @@ export interface Deployment {
     readonly bodyEnergy?: number;
     /** The next spawn slot id. */
     readonly nextSlot?: number;
+    /**
+     * Spawning ahead: slots for the units a later node brings in, planned once the nodes before it
+     * are expected to end within the time those units take to spawn (see `withAhead` in run.ts).
+     * They become that node's slots when it starts.
+     */
+    readonly ahead?: { readonly node: string; readonly spawns: SpawnAllocation };
 }
 
 /** A finished deployment, kept in the campaign's history. */

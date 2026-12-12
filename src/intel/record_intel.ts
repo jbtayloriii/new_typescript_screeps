@@ -96,6 +96,10 @@ export function recordIntel(room: RoomSnapshot, previous: RoomIntel | undefined)
             reservedBy: controller.reservation?.username,
             reservationEnd: controller.reservation ? room.tick + controller.reservation.ticksToEnd : undefined,
             safeModeEnd: controller.safeMode ? room.tick + controller.safeMode : undefined,
+            ...(controller.owner && !controller.my ? {
+                safeModeAvailable: controller.safeModeAvailable,
+                safeModeCooldownEnd: controller.safeModeCooldown ? room.tick + controller.safeModeCooldown : undefined,
+            } : {}),
         } : undefined,
         keeperLairs: room.structures.filter(s => s.structureType === STRUCTURE_KEEPER_LAIR).length,
         invaderCores: room.structures.filter(s => s.structureType === STRUCTURE_INVADER_CORE).length,

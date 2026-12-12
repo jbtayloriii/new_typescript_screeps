@@ -205,6 +205,17 @@ The empire is split into these pieces:
     running step's `advance`. Its outcome's edge starts the next node or ends the deployment
     (back to `ready`, recorded in the history: path, creeps spawned/lost/left, objectives
     destroyed; the last 5 kept). Journaled as `campaignStart/Node/Done/Ready/Cancelled`.
+    Spawning ahead: once the nodes before the next one with new units are expected to end within
+    the time those units take to spawn (at most 500 ticks), their slots are planned
+    (`Deployment.ahead`) and become that node's when it starts.
+  - **Forecast** ([campaigns/forecast.ts](campaigns/forecast.ts), pure): each kind's rough
+    estimate (scout: the trip; group: 25 once all are there; attack/dismantle: a room's walk plus
+    hits left at the units' power; starve: the fullest tower's shots × 1.5; wait: its
+    conditions), and what `check` adds with the world and bases: survivors, the target's safe
+    mode (on, or charges ready), tower damage where units fight against their healing (a problem
+    if they'd die within 5 ticks), a long breach, a starve their storage may stall, and the dry
+    run along the success path (units spawning ahead of the node that needs them, their oldest
+    creep's life left at each node) as a `timeline:` line.
   - **Steps** ([campaigns/kinds/](campaigns/kinds/)): `scout` ends at once with a target seen in
     the last 1500 ticks, else a scout goes; `group` gathers the units at the meeting point (all,
     or half once one has waited 500 ticks); `attack` moves out together, fights creeps first, then

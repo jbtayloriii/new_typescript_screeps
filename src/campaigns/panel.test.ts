@@ -5,7 +5,7 @@ import { runCheck } from './plan';
 import { fromTemplate } from './templates';
 import { Campaign } from './types';
 import { aCampaign, deployedAt } from 'testing/builders/campaign';
-import { formatSpawns } from './format';
+import { formatDeployment, formatSpawns } from './format';
 
 function campaign(overrides: Partial<Campaign> = {}): Campaign {
     const { plan, units } = fromTemplate('drain', undefined, 0);
@@ -80,6 +80,11 @@ describe('formatSpawns', () => {
         expect(formatSpawns(c, 150)).toBe(line);
         expect(campaignPanel(c, 150).rows.map(r => r.text)).toContain(line);
         expect(formatSpawns(deployedAt(aCampaign(), { id: 'group' }, 100), 150)).toBeUndefined();
+    });
+
+    test('slots spawning ahead for a later node get their own line', () => {
+        const c = deployedAt(aCampaign(), { id: 'group', formed: true }, 100, { ahead: { node: 'attack', spawns: slots } });
+        expect(formatDeployment(c, 150)).toContain('spawning ahead for attack: ready ~t400 · W1N1 healer now, melee in 40 · W2N1 melee in 50');
     });
 
     test("during the safe mode wait, the interrupted node's", () => {

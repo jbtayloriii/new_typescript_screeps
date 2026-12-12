@@ -12,7 +12,7 @@ import { holdAt } from "./kinds/moves";
 import { meetingPos, RunContext } from "./kinds/runtime";
 import { scoutIntents, scoutsOf } from "./kinds/scout";
 import { needsScout } from "./target";
-import { Campaign, NodeRun, PlanNode, SAFE_MODE_NODE } from "./types";
+import { Campaign, NodeRun, PlanNode, SAFE_MODE_NODE, SpawnSlot } from "./types";
 import { exactBody, fixedBody } from "./spawning";
 import { nodeCreeps, unitBody } from "./units";
 
@@ -43,8 +43,8 @@ function activeNode(c: Campaign): { node: PlanNode; run: NodeRun; held: boolean 
  * runs and who spawns what, this turns it into spawns and creep intents. The lead base's task does
  * both; a helper base's task (`helper`) only spawns, and its creeps are handed to the lead base.
  *
- * Spawning: the running node's spawn slots for this base whose start tick has come and whose
- * creep hasn't started yet, at FORMING_SQUAD_PRIORITY (ahead of most of the economy, below
+ * Spawning: the running node's spawn slots for this base (and those spawning ahead for a later
+ * node; see `withAhead` in run.ts) whose start tick has come and whose creep hasn't started yet, at FORMING_SQUAD_PRIORITY (ahead of most of the economy, below
  * miners, fillers, the first hauler and home defense), with this deployment's fixed bodies. The
  * lead base also spawns the scout step's scout if the target needs one. Nothing spawns while
  * paused, or during a safe mode wait until SAFE_MODE_SPAWN_LEAD ticks of it are left.
@@ -57,7 +57,7 @@ export const campaignTask: TaskDefinition<CampaignTaskMemory> = {
     getSpawnRequests(task, ctx) {
         const c = campaignOf(task, ctx);
         const active = c && c.status === 'active' && c.deployment && c.deployment.pausedAt === undefined ? activeNode(c) : undefined;
-        if (!c || !active || active.run.formed) {
+        if (!c || !active) {
             return [];
         }
         if (active.held) {
@@ -72,7 +72,7 @@ export const campaignTask: TaskDefinition<CampaignTaskMemory> = {
             requests.push({ taskName: task.name, priority: MISSION_PRIORITY.attack, body: SCOUT_BODY, memory: { role: 'scout', campaign: c.id } });
         }
         const started = new Set(creeps.map(cr => cr.memory.slot));
-        const due = (active.run.spawns?.slots ?? [])
+        const due = activeSlots(c)
             .filter(slot => slot.base === ctx.home.name && slot.startAt <= ctx.world.tick && !started.has(slot.id));
         due.forEach((slot, i) => {
             const spec = c.units[slot.unit];
@@ -132,8 +132,18 @@ export const campaignTask: TaskDefinition<CampaignTaskMemory> = {
 
 /** True if the base has spawn slots in the campaign's running (or interrupted) node. */
 export function helpsNow(c: Campaign, base: RoomName): boolean {
-    const active = c.status === 'active' ? activeNode(c) : undefined;
-    return (active?.run.spawns?.slots ?? []).some(s => s.base === base);
+    return c.status === 'active' && activeSlots(c).some(s => s.base === base);
+}
+
+/**
+ * The slots to spawn now: the active node's until it's formed, then those spawning ahead for a
+ * later node (not during a safe mode wait: the interrupted node comes first).
+ */
+function activeSlots(c: Campaign): readonly SpawnSlot[] {
+    const active = activeNode(c);
+    const own = active && !active.run.formed ? active.run.spawns?.slots ?? [] : [];
+    const ahead = active && !active.held ? c.deployment?.ahead?.spawns.slots ?? [] : [];
+    return [...own, ...ahead];
 }
 
 /** Scouts keep their place in the target room if a scout node said `stay`. */

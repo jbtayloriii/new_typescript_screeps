@@ -43,6 +43,9 @@ export interface RoomIntel {
         readonly reservationEnd?: number;
         /** Tick the owner's safe mode ends, if it was on when last seen. */
         readonly safeModeEnd?: number;
+        /** Another player's room: safe mode charges they had, and the tick its cooldown ends (if cooling down). */
+        readonly safeModeAvailable?: number;
+        readonly safeModeCooldownEnd?: number;
     };
     readonly keeperLairs: number;
     /** Invader cores (NPC structures that reserve rooms and spawn defenders). */

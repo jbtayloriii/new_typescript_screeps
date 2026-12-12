@@ -13,7 +13,8 @@ import { CampaignStore } from "./store";
 import { needsScout } from "./target";
 import { campaignEvent, endDeployment, endEvent, startDeployment } from "./run";
 import { fromTemplate, isTemplateName, TEMPLATE_NAMES } from "./templates";
-import { CampaignBase, previewSpawns } from "./spawning";
+import { forecastCampaign } from "./forecast";
+import { CampaignBase } from "./spawning";
 import { Campaign, CampaignCheck, CampaignGoal, PlanNode, READY, RESUME, StepParams, UNIT_ROLES, UnitSpec } from "./types";
 
 /** Most creeps in one unit. */
@@ -77,7 +78,8 @@ export const CAMPAIGN_HELP = `Campaigns (docs/CAMPAIGNS.md). Plan, check, then d
   cmd.campaign.startAt(id, nodeId)                      the node a deployment starts at
   cmd.campaign.bases(id, ['W1N1', ...] | 'auto')        helper bases
   cmd.campaign.meet(id, room, x, y)                     the meeting point (default: the last safe room on the route)
-  cmd.campaign.check(id)                                check the plan; ready if it passes
+  cmd.campaign.check(id)                                check the plan, spawning and intel, with a dry-run timeline;
+                                                        ready if it passes
   cmd.campaign.scout(id, { force? })                    scout the target now, from the lead base (if not seen lately)
   cmd.campaign.start(id)                                check, then deploy (again): runs the plan from its start node
   cmd.campaign.pause(id) / resume(id)                   hold everything at the meeting point, then carry on
@@ -167,15 +169,21 @@ function parseNode(nodeId: string, kind: string, opts: NodeOptions): PlanNode | 
 export function createCampaignCommands(getMemory: () => Memory, getTick: () => number, getWorld?: () => CampaignWorld): CampaignCommands {
     const store = () => new CampaignStore(getMemory());
 
-    /** The plan's checks, and with a world, the spawning checks; with the lines to show for spawning. */
+    /**
+     * The plan's checks, and with a world, the forecast: spawning, the checks against intel and the
+     * dry run (`forecastCampaign`). With the lines to show for them.
+     */
     function fullCheck(c: Campaign, tick: number): { check: CampaignCheck; spawnLines: string[] } {
         const check = runCheck(c, tick);
         if (!getWorld) {
             return { check, spawnLines: [] };
         }
         const { world, bases } = getWorld();
-        const preview = previewSpawns(c, { world, intel: getMemory().intel, bases });
-        return { check: { ...check, problems: [...check.problems, ...preview.problems] }, spawnLines: preview.lines };
+        const forecast = forecastCampaign(c, { world, intel: getMemory().intel, bases });
+        return {
+            check: { ...check, problems: [...check.problems, ...forecast.problems], warnings: [...check.warnings, ...forecast.warnings] },
+            spawnLines: forecast.lines,
+        };
     }
 
     /** Applies an edit to a campaign that can still be edited, and makes it a draft. */

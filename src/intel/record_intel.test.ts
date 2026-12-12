@@ -56,6 +56,13 @@ describe('recordIntel: safe mode', () => {
         expect(recordIntel(aRoom('W1N2').withTick(500).withRcl(2, { my: false, owner: 'them' }).build(), undefined).controller?.safeModeEnd)
             .toBeUndefined();
     });
+
+    test('records another player\'s safe mode charges and cooldown, not our own', () => {
+        const theirs = aRoom('W1N2').withTick(500).withRcl(5, { my: false, owner: 'them', safeModeAvailable: 2, safeModeCooldown: 300 }).build();
+        expect(recordIntel(theirs, undefined).controller).toMatchObject({ safeModeAvailable: 2, safeModeCooldownEnd: 800 });
+        const ours = aRoom('W1N2').withTick(500).withRcl(5, { safeModeAvailable: 2 }).build();
+        expect(recordIntel(ours, undefined).controller?.safeModeAvailable).toBeUndefined();
+    });
 });
 
 describe('roomsNeedingIntel', () => {

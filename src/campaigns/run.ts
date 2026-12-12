@@ -5,11 +5,13 @@ import { MyCreepSnapshot } from "snapshot/types";
 import { WorldSnapshot } from "snapshot/world";
 import { RUNTIMES } from "./kinds";
 import { meetingPos, RunContext } from "./kinds/runtime";
-import { CampaignBase, maintainSpawns } from "./spawning";
+import { estimateNode, MAX_SPAWN_AHEAD } from "./forecast";
+import { allocateSpawns, CampaignBase, maintainSpawns, nodeNeeds, spawnBases } from "./spawning";
+import { bodyCost } from "spawning/body";
 import { resolveEdge, SAFE_MODE_WAIT } from "./plan";
 import { objectivesFor, objectivesLeft } from "./target";
 import { Campaign, Deployment, DeploymentEnd, DeploymentRecord, NodeRun, PlanNode, READY, RESUME, SAFE_MODE_NODE, StepKind } from "./types";
-import { campaignCreeps, isNodeComplete } from "./units";
+import { campaignCreeps, isNodeComplete, missingRoles, unitCreeps } from "./units";
 
 /** A deployment ends (back to ready) after this long, whatever is running: about two creep lives. */
 export const MAX_DEPLOYMENT_TICKS = 2 * CREEP_LIFE_TIME;
@@ -139,6 +141,68 @@ function withSpawns(c: Campaign, d: Deployment, node: PlanNode, run: NodeRun, cr
     return { run: { ...run, spawns }, nextSlot };
 }
 
+/**
+ * The next node along the `success` edges after `node` that brings in units not yet complete
+ * (not used by `node`), with those units and the nodes in between (they bring in none).
+ */
+function nextNewUnits(c: Campaign, node: PlanNode, creeps: readonly MyCreepSnapshot[]):
+    { node: PlanNode; units: string[]; between: PlanNode[] } | undefined {
+    const between: PlanNode[] = [];
+    const visited = new Set([node.id]);
+    let next = c.plan.nodes.find(n => n.id === resolveEdge(c.plan, node, 'success'));
+    while (next && !visited.has(next.id)) {
+        visited.add(next.id);
+        const units = next.units.filter(u => {
+            const spec = c.units[u];
+            return spec && !node.units.includes(u) && missingRoles(spec, unitCreeps(creeps, u)).length > 0;
+        });
+        if (units.length > 0) {
+            return { node: next, units, between };
+        }
+        between.push(next);
+        next = c.plan.nodes.find(n => n.id === resolveEdge(c.plan, next!, 'success'));
+    }
+    return undefined;
+}
+
+/**
+ * Spawning ahead (docs/CAMPAIGNS.md, "Spawning"): once the running node and those before the next
+ * node with new units are expected to end (`estimateNode`) within the time those units take to
+ * spawn and reach the meeting point (capped at MAX_SPAWN_AHEAD), their slots are planned, so they
+ * arrive about when the node starts. Kept up to date like the running node's (`maintainSpawns`);
+ * dropped if the next node with new units changes.
+ */
+function withAhead(c: Campaign, d: Deployment, node: PlanNode, run: NodeRun, creeps: readonly MyCreepSnapshot[], input: CampaignPlanInput): Deployment {
+    const drop = d.ahead ? { ...d, ahead: undefined } : d;
+    const next = input.bases && d.bodyEnergy !== undefined ? nextNewUnits(c, node, creeps) : undefined;
+    if (!next || !input.bases || d.bodyEnergy === undefined) {
+        return drop;
+    }
+    const target: PlanNode = { ...next.node, units: next.units };
+    const spawnInput = {
+        world: input.world, intel: input.intel, bases: input.bases, creeps, meetRoom: meetingPos(c).roomName, bodyEnergy: d.bodyEnergy,
+    };
+    const nextSlot = d.nextSlot ?? 1;
+    if (d.ahead?.node === next.node.id) {
+        const kept = maintainSpawns(c, target, d.ahead.spawns, nextSlot, spawnInput);
+        return { ...d, ahead: { node: next.node.id, spawns: kept.spawns }, nextSlot: kept.nextSlot };
+    }
+    const estimates = { tick: input.world.tick, energy: d.bodyEnergy, intel: input.intel };
+    const remaining = estimateNode(node, c, estimates, run).ticks
+        + next.between.reduce((sum, n) => sum + estimateNode(n, c, estimates).ticks, 0);
+    const needs = nodeNeeds(c, target, creeps, d.bodyEnergy);
+    if (!Number.isFinite(remaining) || needs.length === 0) {
+        return drop;
+    }
+    const { chosen } = spawnBases(c, input.bases, spawnInput.meetRoom, needs.map(n => bodyCost(n.body)), input.world, input.intel);
+    const takes = allocateSpawns(needs, chosen, input.world.tick).readyAt - input.world.tick;
+    if (remaining > Math.min(takes, MAX_SPAWN_AHEAD)) {
+        return drop;
+    }
+    const planned = maintainSpawns(c, target, undefined, nextSlot, spawnInput);
+    return { ...d, ahead: { node: next.node.id, spawns: planned.spawns }, nextSlot: planned.nextSlot };
+}
+
 function runDeployment(c: Campaign, before: Deployment, creeps: readonly MyCreepSnapshot[], input: CampaignPlanInput):
     { patch: Partial<Campaign>; events: JournalEvent[] } {
     const { world, intel } = input;
@@ -213,6 +277,7 @@ function runDeployment(c: Campaign, before: Deployment, creeps: readonly MyCreep
     if (spawning.nextSlot !== undefined) {
         d = { ...d, nextSlot: spawning.nextSlot };
     }
+    d = withAhead(c, d, node, current, creeps, input);
     const ctx: RunContext = { world, intel, creeps };
     let outcome: string | undefined;
     let note: string | undefined;
@@ -260,7 +325,13 @@ function fire(c: Campaign, d: Deployment, node: PlanNode, outcome: string, note:
     } else {
         // An explicit safeMode edge still saves the node, for a later `resume`.
         const interrupted = outcome === 'safeMode' ? { interrupted: d.running } : {};
-        next = { ...next, ...interrupted, running: { id: target, startedAt: tick } };
+        // Units spawned ahead for this node: their slots are its slots now.
+        const ahead = d.ahead?.node === target ? d.ahead.spawns : undefined;
+        next = {
+            ...next, ...interrupted,
+            running: { id: target, startedAt: tick, ...(ahead ? { spawns: ahead } : {}) },
+            ...(ahead ? { ahead: undefined } : {}),
+        };
     }
     return { patch: { deployment: next }, events };
 }

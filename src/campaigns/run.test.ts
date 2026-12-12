@@ -176,6 +176,40 @@ describe('planCampaigns: spawning from bases', () => {
         expect(run(c, 150).d?.running).toEqual({ id: 'group', startedAt: 100 });
     });
 
+    describe('spawning ahead', () => {
+        const plan = {
+            start: 'drain', nodes: [
+                { id: 'drain', kind: 'starve' as const, units: ['bait'] },
+                { id: 'group', kind: 'group' as const, units: ['main', 'bait'] },
+                { id: 'attack', kind: 'attack' as const, units: ['main', 'bait'] },
+            ],
+        };
+        const draining = (towerEnergy: number) => deployedAt(aCampaign({
+            plan, units: { bait: { healer: 1 }, main: { melee: 1 } },
+            target: aTargetRecord(140, { towers: [{ x: 25, y: 25, energy: towerEnergy }], drainTiles: [{ x: 1, y: 25 }] }),
+        }), { id: 'drain', formed: true }, 100, { bodyEnergy: 1300 });
+        const bait = () => aRoom('W2N1').withMyCreep('b1', 5, 25, { memory: campaignMemory('healer', 'bait') }).build();
+
+        test("once the drain is expected to end within the main unit's spawn time, the main unit's slots are planned", () => {
+            const d = runWith(draining(50), 150, [base('W1N1')], bait()).updates[0].patch.deployment;
+            expect(d?.ahead?.node).toBe('group');
+            expect(d?.ahead?.spawns.slots.map(s => [s.id, s.unit, s.role, s.base])).toEqual([['1', 'main', 'melee', 'W1N1']]);
+            expect(d?.nextSlot).toBe(2);
+            // Far from done (1,000 tower energy: ~150 ticks), nothing yet.
+            expect(runWith(draining(1000), 150, [base('W1N1')], bait()).updates[0].patch.deployment?.ahead).toBeUndefined();
+        });
+
+        test('when the node starts, the slots spawning ahead become its own', () => {
+            const ahead = { node: 'group', spawns: { plannedAt: 140, readyAt: 260, slots: [{ id: '1', unit: 'main', role: 'melee' as const, base: 'W1N1', startAt: 150 }] } };
+            const c = { ...draining(50), deployment: { ...draining(50).deployment!, ahead } };
+            const empty = aRoom('W3N1').withRcl(5, { my: false, owner: 'them' }).withSpawn(25, 25, { owner: 'other' })
+                .withTower(25, 26, { owner: 'other', energy: 0 }).build();
+            const d = runWith(c, 150, [base('W1N1')], bait(), empty).updates[0].patch.deployment;
+            expect(d?.running).toEqual({ id: 'group', startedAt: 150, spawns: ahead.spawns });
+            expect(d?.ahead).toBeUndefined();
+        });
+    });
+
     test('helper creeps are handed to the lead base once spawned', () => {
         const c = deployedAt(aCampaign(), { id: 'group' }, 100, { bodyEnergy: 1300 });
         const helped = aRoom('W2N1')

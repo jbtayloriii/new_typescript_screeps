@@ -2,7 +2,7 @@ import { edgesOf, isCheckCurrent, planHash, SAFE_MODE_WAIT, spawnPoints } from "
 import { shortNumber } from "utils/string_utils";
 import { BREACH_POWER } from "./breach";
 import { meetingPointOf, needsScout, objectivesLeft } from "./target";
-import { Campaign, CampaignGoal, DeploymentRecord, PlanNode, READY, SAFE_MODE_NODE, UnitRole, UnitSpec } from "./types";
+import { Campaign, CampaignGoal, DeploymentRecord, PlanNode, READY, SAFE_MODE_NODE, SpawnAllocation, UnitRole, UnitSpec } from "./types";
 
 /** Console text for campaigns (`cmd.campaign.show`, `list`, `check`). */
 
@@ -64,6 +64,9 @@ export function formatDeployment(c: Campaign, tick: number): string[] {
     if (spawning) {
         lines.push(spawning);
     }
+    if (d.ahead && d.ahead.spawns.slots.length > 0 && run.id !== SAFE_MODE_NODE) {
+        lines.push(formatAllocation(`spawning ahead for ${d.ahead.node}`, d.ahead.spawns, tick));
+    }
     if (d.path.length > 0) {
         lines.push(`path: ${formatPath(d.path)}`);
     }
@@ -80,12 +83,16 @@ export function formatSpawns(c: Campaign, tick: number): string | undefined {
     if (!spawns || spawns.slots.length === 0) {
         return undefined;
     }
+    return formatAllocation('spawning', spawns, tick);
+}
+
+function formatAllocation(label: string, spawns: SpawnAllocation, tick: number): string {
     const byBase = new Map<RoomName, string[]>();
     for (const s of [...spawns.slots].sort((a, b) => a.startAt - b.startAt)) {
         const when = s.startAt <= tick ? 'now' : `in ${s.startAt - tick}`;
         byBase.set(s.base, [...byBase.get(s.base) ?? [], `${s.role} ${when}`]);
     }
-    return `spawning: ready ~t${spawns.readyAt} · ${[...byBase].map(([base, what]) => `${base} ${what.join(', ')}`).join(' · ')}`;
+    return `${label}: ready ~t${spawns.readyAt} · ${[...byBase].map(([base, what]) => `${base} ${what.join(', ')}`).join(' · ')}`;
 }
 
 function formatPath(path: DeploymentRecord['path']): string {

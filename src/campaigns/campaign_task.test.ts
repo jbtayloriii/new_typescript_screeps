@@ -59,10 +59,23 @@ describe('campaign task: spawning', () => {
     });
 
     test('the scout step: a scout from the lead base, unless the target was seen lately', () => {
-        const c = deployedAt(aCampaign(), { id: 'scout' });
+        // A scout node has no units, so it's formed from its first tick.
+        const c = deployedAt(aCampaign(), { id: 'scout', formed: true });
         expect(campaignTask.getSpawnRequests(TASK, context(c)).map(r => r.memory)).toEqual([{ role: 'scout', campaign: 'c1' }]);
         expect(campaignTask.getSpawnRequests(TASK, context({ ...c, target: aTargetRecord(900) }))).toEqual([]);
         expect(campaignTask.getSpawnRequests({ ...TASK, helper: true }, context(c))).toEqual([]);
+    });
+
+    test('slots spawning ahead for a later node: after the running node\'s own, and not during a safe mode wait', () => {
+        const ahead = { node: 'attack', spawns: { plannedAt: 900, readyAt: 1400, slots: [slot('9', 'healer')] } };
+        const both = spawningGroup([slot('1', 'melee')], aCampaign(), { ahead });
+        expect(campaignTask.getSpawnRequests(TASK, context(both)).map(r => [r.memory?.slot, r.priority]))
+            .toEqual([['1', FORMING_SQUAD_PRIORITY], ['9', FORMING_SQUAD_PRIORITY - 1]]);
+        const formed = { ...both, deployment: { ...both.deployment!, running: { ...both.deployment!.running, formed: true } } };
+        expect(campaignTask.getSpawnRequests(TASK, context(formed)).map(r => r.memory?.slot)).toEqual(['9']);
+        const waiting = deployedAt(aCampaign(), { id: SAFE_MODE_NODE }, 100, { interrupted: formed.deployment!.running, bodyEnergy: 1300, ahead });
+        expect(campaignTask.getSpawnRequests(TASK, context(waiting, { rooms: [aRoom('W3N1').withRcl(5, { my: false, owner: 'them', safeMode: 100 }).build()] })))
+            .toEqual([]);
     });
 
     test('dismantlers get WORK bodies', () => {

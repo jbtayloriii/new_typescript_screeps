@@ -1,9 +1,10 @@
 # Campaigns — design sketch
 
-Status: steps 1–6 of "Suggested order" built (2026-12-09 to 2026-12-11): campaigns can be
-planned, checked, shown and deployed, spawning from several bases, with all six step kinds
-(`scout`, `group`, `attack`, `dismantle`, `starve`, `wait`), and `cmd.attack` is now an assault
-campaign. The rest is design. A rethink of attacks: [ATTACKS.md](ATTACKS.md) Phase 1
+Status: steps 1–7 of "Suggested order" built (2026-12-09 to 2026-12-11): campaigns can be
+planned, checked against intel with a dry-run timeline, shown and deployed, spawning from
+several bases and ahead of the nodes that need them, with all six step kinds (`scout`, `group`,
+`attack`, `dismantle`, `starve`, `wait`), and `cmd.attack` is now an assault campaign. Step 8
+(ATTACKS.md phases 2, 4 and 5) comes as it's needed. The rest is design. A rethink of attacks: [ATTACKS.md](ATTACKS.md) Phase 1
 (intel) is built and stays; its phases 2–5 become pieces of campaigns (see "How ATTACKS.md fits").
 
 ## Goals
@@ -648,7 +649,42 @@ console ──► Memory.campaigns ──► planCampaigns (pure, empire) ──
      the towers never get that low, and that's `stalled`.
    - The survival check counts one healer's own healing only: not the others healing it, TOUGH
      or boosts. It uses the target record's tower energy, so it's only as fresh as the scouting.
-7. **Checks against intel, and the dry-run timeline.**
+7. ✅ **Checks against intel, and the dry-run timeline** (2026-12-11,
+   [campaigns/forecast.ts](../src/campaigns/forecast.ts)). Each kind has an estimate (ticks
+   from now, or left for a running node, capped by its timeout). With the world and the bases,
+   `check` adds to the spawning preview:
+   - survivors that count towards the units;
+   - the target's safe mode: on now, or charges ready (intel now records another player's safe
+     mode charges and cooldown);
+   - tower damage where `attack` and `dismantle` units fight against their healing: fine, worn
+     down (a warning, with when they'd retreat), or dead within 5 ticks (a problem);
+   - a breach that takes half a creep's life or more, and a `starve` whose towers their storage
+     (10k+) may keep full, naming where `stalled` goes;
+   - the dry run: the `success` path with each node's estimate, each unit spawning ahead of the
+     node that first needs it (at most 500 ticks ahead), nodes waiting for late units, the oldest
+     creep's life left at each node (flagged under 300), a node that can't end by itself, and a
+     run past the deployment limit. Printed as one `timeline:` line.
+
+   **Spawning ahead** runs too: once the running node and any between it and the next node with
+   new units are expected to end within the time those units take to spawn and reach the meeting
+   point (capped at 500 ticks), their slots are planned (`Deployment.ahead`) and spawned after
+   the running node's own; they become that node's slots when it starts. `show` and the panel
+   list them. **Fixed on the way:** a scout node has no units, so it's `formed` from its first
+   tick, and the campaign task skipped every request for formed nodes, the scout's included: the
+   scout never spawned (since step 3).
+   **Different from planned:**
+   - The estimates live in one file, not in each step kind's, and are rough: `scout` is the
+     straight-line rooms × 50; `group` 25 ticks once everyone's there; `attack` and `dismantle` a
+     room's walk plus what's left to break at the units' power (no fighting, no retreats);
+     `starve` the fullest tower's shots × 1.5 for the dance.
+   - The dry run plans each unit's spawning on its own from now, so units sharing spawns come
+     out a little early.
+   - The tower check pools the units' healing and hits; towers focusing one creep do worse.
+   - Spawning ahead looks one node ahead and plans once; if the running node runs long, creeps
+     already spawned wait at the meeting point (the estimate isn't refreshed to hold back the
+     rest). It's dropped if the next node with new units changes.
+   - The output is shorter than the sketch above: the breach is already in the target summary,
+     so it's only repeated as a warning when it's long.
 8. ATTACKS.md phases 2, 4 and 5 as they're needed.
 
 ## Decisions

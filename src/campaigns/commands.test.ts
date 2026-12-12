@@ -159,6 +159,7 @@ describe('cmd.campaign.check', () => {
         expect(out).toMatch(/  W1N1 \(lead, ~\d+ ticks away\): \d+ \w+/);
         expect(out).toMatch(/  W2N3 \(helper, up to 50% of its spawn time, ~\d+ ticks away\): /);
         expect(out).toContain('  left out: W5N5 (under attack)');
+        expect(out).toMatch(/  timeline: scout 0–\d+ · group \d+–\d+ \(main spawns \d+–\d+, main oldest ~[\d.]+k? to live\) · attack /);
         expect(memory.campaigns.c1.status).toBe('ready');
 
         bases = [base('W1N1', { energyCapacity: 200 })];
