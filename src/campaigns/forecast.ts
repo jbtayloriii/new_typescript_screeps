@@ -8,7 +8,7 @@ import { shortNumber } from "utils/string_utils";
 import { focus, hitsLeft } from "./kinds/attack";
 import { resolveEdge, successPath } from "./plan";
 import { allocateSpawns, CampaignBase, fixedBody, nodeNeeds, previewSpawns, spawnBases, SpawnPreview, TICKS_PER_ROOM } from "./spawning";
-import { meetingPointOf, needsScout } from "./target";
+import { meetingPointOf, needsScout, objectivesLeft } from "./target";
 import { Campaign, NodeRun, PlanNode, UNIT_ROLES, UnitSpec } from "./types";
 import { campaignCreeps } from "./units";
 
@@ -22,7 +22,7 @@ export const DANCE_FACTOR = 1.5;
 export const STALL_STORED = 10_000;
 /** A node's units with less than this to live when it starts are flagged. */
 export const MIN_TTL_AT_START = 300;
-/** Under the towers, units that would die within this many ticks: clearly impossible. */
+/** Under the towers' focus, a creep that would die within this many ticks: clearly impossible. */
 export const WORN_DOWN_TICKS = 5;
 
 /** What a unit (or a node's units) can do, from its fixed bodies. Per tick for the powers. */
@@ -31,13 +31,15 @@ export interface Power {
     readonly cost: number;
     readonly spawnTicks: number;
     readonly hits: number;
+    /** The fewest hits of any one creep: towers focus one creep at a time. Infinity with none. */
+    readonly weakest: number;
     readonly heal: number;
     /** Hits taken off structures: dismantling, attacking and shooting together. */
     readonly breaks: number;
     readonly work: number;
 }
 
-const NO_POWER: Power = { creeps: 0, cost: 0, spawnTicks: 0, hits: 0, heal: 0, breaks: 0, work: 0 };
+const NO_POWER: Power = { creeps: 0, cost: 0, spawnTicks: 0, hits: 0, weakest: Infinity, heal: 0, breaks: 0, work: 0 };
 
 function addPower(a: Power, b: Power, times = 1): Power {
     return {
@@ -45,6 +47,7 @@ function addPower(a: Power, b: Power, times = 1): Power {
         cost: a.cost + b.cost * times,
         spawnTicks: a.spawnTicks + b.spawnTicks * times,
         hits: a.hits + b.hits * times,
+        weakest: times > 0 && b.creeps > 0 ? Math.min(a.weakest, b.weakest) : a.weakest,
         heal: a.heal + b.heal * times,
         breaks: a.breaks + b.breaks * times,
         work: a.work + b.work * times,
@@ -69,6 +72,7 @@ export function unitPower(spec: UnitSpec, energy: number): Power | undefined {
             cost: bodyCost(body),
             spawnTicks: body.length * CREEP_SPAWN_TIME,
             hits: body.length * 100,
+            weakest: body.length * 100,
             heal: count(HEAL) * HEAL_POWER,
             breaks: count(WORK) * DISMANTLE_POWER + count(ATTACK) * ATTACK_POWER + count(RANGED_ATTACK) * RANGED_ATTACK_POWER,
             work: count(WORK),
@@ -270,6 +274,42 @@ export function formatTimeline(entries: readonly TimelineEntry[]): string {
  * focusing one creep is worse), a breach that takes half a creep's life or more, and towers a
  * `starve` may not drain because their storage keeps them full.
  */
+/** Hits to break where the units first fight (see `focus`): the breach, else the first objective. */
+function hitsAtFocus(c: Campaign): number {
+    const barriers = c.target?.breach?.barriers ?? [];
+    if (barriers.length > 0) {
+        return barriers.reduce((sum, b) => sum + b.hits, 0);
+    }
+    return (c.target ? objectivesLeft(c.target)[0]?.hits : undefined) ?? 0;
+}
+
+/**
+ * The towers against a fighting node's units where they first fight. Towers focus one creep, and
+ * all the units' healing goes to it: the weakest dies in its hits over the damage left after
+ * healing, then the next. A problem if a creep would die within WORN_DOWN_TICKS, or they'd all
+ * die before breaking what's there; a warning if creeps die while they break it.
+ */
+export function towerCheck(node: PlanNode, power: Power, towers: number, damage: number, toBreak: number):
+    { text: string; problem?: true; warning?: true } {
+    const net = Math.round(damage - power.heal);
+    const text = `${node.id}: ${towers} tower${towers === 1 ? '' : 's'} do ${Math.round(damage)}/tick where it fights; its units heal ${power.heal}`;
+    if (net <= 0) {
+        return { text: `${text}: they outheal them` };
+    }
+    const firstDeath = Math.ceil(power.weakest / net);
+    const wipe = Math.ceil(power.hits / net);
+    const work = power.breaks > 0 ? Math.ceil(toBreak / power.breaks) : 0;
+    const breaking = work > 0 ? `breaking ${shortNumber(toBreak)} hits there takes ~${work}` : '';
+    if (firstDeath <= WORN_DOWN_TICKS || (work > 0 && wipe < work)) {
+        const all = work > 0 && wipe < work ? `, and all ${power.creeps} within ~${wipe} (${breaking})` : '';
+        return { text: `${text}: focused, a creep (${shortNumber(power.weakest)} hits) dies within ${firstDeath} ticks${all}`, problem: true };
+    }
+    if (firstDeath < work) {
+        return { text: `${text}: focused, a creep dies every ~${firstDeath} ticks, and ${breaking}: expect losses`, warning: true };
+    }
+    return { text: `${text}: worn down ${net}/tick; the first creep would last ~${firstDeath} ticks`, warning: true };
+}
+
 export function intelChecks(c: Campaign, input: ForecastInput, energy: number): SpawnPreview & { warnings: string[] } {
     const lines: string[] = [];
     const warnings: string[] = [];
@@ -290,21 +330,19 @@ export function intelChecks(c: Campaign, input: ForecastInput, energy: number): 
         warnings.push(`they have ${controller!.safeModeAvailable} safe mode charge${controller!.safeModeAvailable === 1 ? '' : 's'} ready: they can turn it on when we arrive`);
     }
 
+    if (!c.target) {
+        warnings.push(`${c.targetRoom} hasn't been seen: its towers, walls and safe mode aren't checked yet. `
+            + `They're checked once the scout sees it, and the deployment ends there if they rule the plan out`);
+    }
+
     const armed = towersOf(c, input.intel).filter(t => t.energy >= TOWER_ENERGY_COST);
     const where = focus(c);
     const damage = armed.reduce((sum, t) => sum + towerDamageAt(getRange(where, { x: t.x, y: t.y, roomName: c.targetRoom })), 0);
+    const toBreak = hitsAtFocus(c);
     const fighting = c.plan.nodes.filter(n => n.kind === 'attack' || n.kind === 'dismantle');
     for (const node of damage > 0 ? fighting : []) {
-        const power = nodePower(c, node, energy);
-        const net = Math.round(damage - power.heal);
-        const text = `${node.id}: ${armed.length} tower${armed.length === 1 ? '' : 's'} do ${Math.round(damage)}/tick where it fights; its units heal ${power.heal}`;
-        if (net <= 0) {
-            lines.push(`${text}: they outheal them`);
-        } else if (net * WORN_DOWN_TICKS >= power.hits) {
-            problems.push(`${text} and have ${power.hits} hits: they'd die within ${Math.ceil(power.hits / net)} ticks`);
-        } else {
-            warnings.push(`${text}: worn down ${net}/tick, they'll retreat to heal after ~${Math.floor(power.hits * 0.6 / net)} ticks`);
-        }
+        const check = towerCheck(node, nodePower(c, node, energy), armed.length, damage, toBreak);
+        (check.problem ? problems : check.warning ? warnings : lines).push(check.text);
     }
 
     const barriers = c.target?.breach?.barriers ?? [];

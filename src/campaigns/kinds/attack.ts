@@ -1,9 +1,9 @@
 import { Intent } from "intents/types";
-import { chooseStructure, chooseTarget, CombatTarget } from "military/combat";
+import { chooseStructure, CombatTarget } from "military/combat";
 import { RETREAT_BELOW, RETREAT_RECOVER } from "military/squads";
 import { COHESION_RANGE, squadHealth } from "military/squad_task";
-import { getRange } from "snapshot/queries";
 import { MyCreepSnapshot, Pos, RoomSnapshot } from "snapshot/types";
+import { worldRange } from "../room_edges";
 import { objectivesFor, objectivesLeft } from "../target";
 import { Campaign, NodeRun, PlanNode, UnitRole } from "../types";
 import { nodeCreeps, roleOf } from "../units";
@@ -72,8 +72,8 @@ function isOnEdge(pos: Pos): boolean {
 /**
  * `attack`: today's squad fighting, aimed at the campaign's objectives. Once its units are
  * formed they move out from the meeting point together (the leader waits for stragglers outside
- * the target room); in the target room fighters take hostile creeps first, then the breach in
- * order, then the objectives, and dismantlers take the structures. Below RETREAT_BELOW total
+ * the target room); in the target room fighters take hostile creeps within SELF_DEFENSE_RANGE
+ * first (ones further off may be behind the walls), then the breach in order, then the objectives, and dismantlers take the structures. Below RETREAT_BELOW total
  * health (with a healer to heal them) they fall back to the meeting point, and go in again at
  * RETREAT_RECOVER.
  *
@@ -98,7 +98,7 @@ export const attackStep: StepRuntime = {
         for (const m of members) {
             const room = ctx.world.getRoom(m.pos.roomName);
             if (m.pos.roomName === c.targetRoom && room) {
-                const creep = roleOf(m) === 'dismantler' ? null : chooseTarget(m.pos, room, 'none');
+                const creep = roleOf(m) === 'dismantler' ? null : nearbyThreat(m, ctx.world);
                 const target = creep ?? structureTarget(m.pos, room, c);
                 intents.push(...act(m, target, members, ctx.world, m === leader ? goal : leader.pos));
             } else {
@@ -157,13 +157,16 @@ export function advanceAssault(node: PlanNode, run: NodeRun, c: Campaign, ctx: R
 /**
  * A member outside the target room, moving out together: the leader heads for `goal`, but waits
  * for stragglers (unless it's on an exit tile); the others follow it. All fight back on the way.
+ * Range counts across room borders, and members already in the target room are ahead, not
+ * stragglers: the leader goes in after them.
  */
 export function moveOut(m: MyCreepSnapshot, leader: MyCreepSnapshot, members: readonly MyCreepSnapshot[], goal: Pos, ctx: RunContext): Intent[] {
     const threat = roleOf(m) === 'dismantler' ? null : nearbyThreat(m, ctx.world);
     if (m !== leader) {
         return act(m, threat, members, ctx.world, leader.pos);
     }
-    const straggler = members.some(o => o !== leader && getRange(o.pos, leader.pos) > COHESION_RANGE);
+    const ahead = members.some(o => o.pos.roomName === goal.roomName);
+    const straggler = !ahead && members.some(o => o !== leader && worldRange(o.pos, leader.pos) > COHESION_RANGE);
     const waiting = straggler && !isOnEdge(leader.pos);
     return act(m, threat, members, ctx.world, waiting ? null : goal);
 }

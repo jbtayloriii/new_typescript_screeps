@@ -176,6 +176,21 @@ describe('planCampaigns: spawning from bases', () => {
         expect(run(c, 150).d?.running).toEqual({ id: 'group', startedAt: 100 });
     });
 
+    test('once the scout has seen the target, the intel checks run again: towers that would kill the units end it there', () => {
+        // W12S12: `check` ran before anyone had seen the room, and the units went in under two towers.
+        const towers = [{ x: 24, y: 25, energy: 1000 }, { x: 26, y: 25, energy: 1000 }];
+        const c = deployedAt(aCampaign({ target: aTargetRecord(1000, { towers }) }), { id: 'scout' }, 1000, { bodyEnergy: 1300 });
+        const changes = runWith(c, 1050, [base('W1N1')]);
+        expect(changes.updates[0].patch.status).toBe('ready');
+        expect(changes.events.map(e => e.note)).toEqual([
+            expect.stringMatching(/^scout failed \(ruled out after scouting: attack: 2 towers do 1200\/tick where it fights; its units heal \d+: focused, a creep .* dies within 1 ticks.*\) → ready$/),
+            expect.stringMatching(/^deployment 1 ready: scout failed/),
+        ]);
+        // Without towers, on to the group.
+        const quiet = deployedAt(aCampaign({ target: aTargetRecord(1000) }), { id: 'scout' }, 1000, { bodyEnergy: 1300 });
+        expect(runWith(quiet, 1050, [base('W1N1')]).updates[0].patch.deployment?.running.id).toBe('group');
+    });
+
     describe('spawning ahead', () => {
         const plan = {
             start: 'drain', nodes: [

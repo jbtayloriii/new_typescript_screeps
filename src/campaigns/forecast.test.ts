@@ -6,7 +6,7 @@ import { RoomIntel } from 'intel/types';
 import { RoomSnapshot } from 'snapshot/types';
 import {
     DANCE_FACTOR, dryRun, estimateNode, forecastCampaign, formatTimeline, GROUP_TICKS, intelChecks, MAX_SPAWN_AHEAD,
-    MIN_TTL_AT_START, STALL_STORED, unitPower,
+    MIN_TTL_AT_START, Power, STALL_STORED, towerCheck, unitPower,
 } from './forecast';
 import { CampaignBase, TICKS_PER_ROOM } from './spawning';
 import { Campaign, PlanNode } from './types';
@@ -32,7 +32,7 @@ const breached = (towers: { x: number; y: number; energy: number }[] = []) => aT
 
 describe('unitPower', () => {
     test('from the fixed bodies, times the creeps of each role', () => {
-        expect(unitPower({ dismantler: 2 }, ENERGY)).toEqual({ creeps: 2, cost: 3000, spawnTicks: 120, hits: 4000, heal: 0, breaks: 1000, work: 20 });
+        expect(unitPower({ dismantler: 2 }, ENERGY)).toEqual({ creeps: 2, cost: 3000, spawnTicks: 120, hits: 4000, weakest: 2000, heal: 0, breaks: 1000, work: 20 });
         expect(unitPower({ healer: 1 }, 200)).toBeUndefined();
     });
 });
@@ -129,11 +129,19 @@ describe('intelChecks', () => {
         expect(intelChecks(aCampaign(), { ...forecastInput(), world: worldOf([left]) }, ENERGY).lines)
             .toEqual(['1 creep left from before count towards the units: main 1']);
         const intel = (controller: object) => ({ W3N1: { controller } as unknown as RoomIntel });
-        expect(intelChecks(aCampaign(), forecastInput([], intel({ safeModeEnd: TICK + 100 })), ENERGY).warnings)
+        const seen = aCampaign({ target: aTargetRecord(TICK) });
+        expect(intelChecks(seen, forecastInput([], intel({ safeModeEnd: TICK + 100 })), ENERGY).warnings)
             .toEqual([`the target is in safe mode until t${TICK + 100}: attack and dismantle wait it out`]);
-        expect(intelChecks(aCampaign(), forecastInput([], intel({ safeModeAvailable: 2 })), ENERGY).warnings)
+        expect(intelChecks(seen, forecastInput([], intel({ safeModeAvailable: 2 })), ENERGY).warnings)
             .toEqual(['they have 2 safe mode charges ready: they can turn it on when we arrive']);
-        expect(intelChecks(aCampaign(), forecastInput([], intel({ safeModeAvailable: 2, safeModeCooldownEnd: TICK + 1 })), ENERGY).warnings).toEqual([]);
+        expect(intelChecks(seen, forecastInput([], intel({ safeModeAvailable: 2, safeModeCooldownEnd: TICK + 1 })), ENERGY).warnings).toEqual([]);
+    });
+
+    test('a target never seen: nothing to check its defenses against yet', () => {
+        expect(intelChecks(aCampaign(), forecastInput(), ENERGY).warnings).toEqual([
+            'W3N1 hasn\'t been seen: its towers, walls and safe mode aren\'t checked yet. '
+            + 'They\'re checked once the scout sees it, and the deployment ends there if they rule the plan out',
+        ]);
     });
 
     test('towers where it fights against its healing: fine, worn down, or clearly impossible', () => {
@@ -142,10 +150,10 @@ describe('intelChecks', () => {
         expect(intelChecks(fighting({ main: { healer: 3 } }, far), forecastInput(), ENERGY).lines)
             .toEqual(['go: 1 tower do 150/tick where it fights; its units heal 180: they outheal them']);
         expect(intelChecks(fighting({ main: { healer: 1 } }, far), forecastInput(), ENERGY).warnings.filter(w => w.startsWith('go:')))
-            .toEqual(['go: 1 tower do 150/tick where it fights; its units heal 60: worn down 90/tick, they\'ll retreat to heal after ~6 ticks']);
+            .toEqual(['go: 1 tower do 150/tick where it fights; its units heal 60: worn down 90/tick; the first creep would last ~12 ticks']);
         const near = [{ x: 24, y: 25, energy: 1000 }, { x: 24, y: 26, energy: 1000 }, { x: 24, y: 24, energy: 5 }];
         expect(intelChecks(fighting({ main: { healer: 1 } }, near), forecastInput(), ENERGY).problems)
-            .toEqual(['go: 2 towers do 1200/tick where it fights; its units heal 60 and have 1000 hits: they\'d die within 1 ticks']);
+            .toEqual(['go: 2 towers do 1200/tick where it fights; its units heal 60: focused, a creep (1k hits) dies within 1 ticks']);
     });
 
     test('a breach taking half a creep\'s life or more; a starve their storage may stall', () => {
@@ -160,6 +168,33 @@ describe('intelChecks', () => {
         const intel = { W3N1: { defense: { storedEnergy: 150_000 } } } as unknown as Record<string, RoomIntel>;
         expect(intelChecks(drain, forecastInput([], intel), ENERGY).warnings)
             .toEqual(['drain: towers 900 energy, storage 150k: it may stall (stalled → ready)']);
+    });
+});
+
+describe('towerCheck', () => {
+    const ATTACK = node('attack', 'attack', ['main']);
+    const power = (p: Partial<Power>): Power => ({ creeps: 4, cost: 0, spawnTicks: 0, hits: 0, weakest: 0, heal: 0, breaks: 0, work: 0, ...p });
+
+    test('towers focus one creep: W12S12, 2 towers at the wall, 2 melee, a ranged and a 6-HEAL healer', () => {
+        // Summed, 6,800 hits against 318 a tick looked like a slow wear; focused, the healer dies in 4 ticks.
+        expect(towerCheck(ATTACK, power({ hits: 6800, weakest: 1200, heal: 72, breaks: 680 }), 2, 390, 10_241)).toEqual({
+            text: 'attack: 2 towers do 390/tick where it fights; its units heal 72: focused, a creep (1.2k hits) dies within 4 ticks',
+            problem: true,
+        });
+    });
+
+    test('creeps dying while they break it: losses if they finish first, a problem if they all die first', () => {
+        const units = power({ hits: 12_000, weakest: 3000, heal: 100, breaks: 1000 });
+        expect(towerCheck(ATTACK, units, 1, 400, 30_000)).toEqual({
+            text: 'attack: 1 tower do 400/tick where it fights; its units heal 100: focused, a creep dies every ~10 ticks, '
+                + 'and breaking 30k hits there takes ~30: expect losses',
+            warning: true,
+        });
+        expect(towerCheck(ATTACK, units, 1, 400, 60_000)).toEqual({
+            text: 'attack: 1 tower do 400/tick where it fights; its units heal 100: focused, a creep (3k hits) dies within 10 ticks, '
+                + 'and all 4 within ~40 (breaking 60k hits there takes ~60)',
+            problem: true,
+        });
     });
 });
 

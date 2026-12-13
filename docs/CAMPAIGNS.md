@@ -656,8 +656,11 @@ console ──► Memory.campaigns ──► planCampaigns (pure, empire) ──
    - survivors that count towards the units;
    - the target's safe mode: on now, or charges ready (intel now records another player's safe
      mode charges and cooldown);
-   - tower damage where `attack` and `dismantle` units fight against their healing: fine, worn
-     down (a warning, with when they'd retreat), or dead within 5 ticks (a problem);
+   - tower damage where `attack` and `dismantle` units fight against their healing. Towers focus
+     one creep, and all the healing goes to it: fine if they outheal it; a warning if creeps die
+     while they break what's there (or only after); a problem if a creep dies within 5 ticks, or
+     they'd all die before breaking it;
+   - a target never seen: a warning that its defenses aren't checked yet;
    - a breach that takes half a creep's life or more, and a `starve` whose towers their storage
      (10k+) may keep full, naming where `stalled` goes;
    - the dry run: the `success` path with each node's estimate, each unit spawning ahead of the
@@ -679,12 +682,26 @@ console ──► Memory.campaigns ──► planCampaigns (pure, empire) ──
      `starve` the fullest tower's shots × 1.5 for the dance.
    - The dry run plans each unit's spawning on its own from now, so units sharing spawns come
      out a little early.
-   - The tower check pools the units' healing and hits; towers focusing one creep do worse.
    - Spawning ahead looks one node ahead and plans once; if the running node runs long, creeps
      already spawned wait at the meeting point (the estimate isn't refreshed to hold back the
      rest). It's dropped if the next node with new units changes.
    - The output is shorter than the sketch above: the breach is already in the target summary,
      so it's only repeated as a warning when it's long.
+
+   **Fixed after the first live test** (2026-12-13, W12S12: 2 towers, 4 creeps lost in 32 ticks
+   at the edge, no damage done):
+   - Fighters in the target room fought any hostile creep before the breach, workers behind the
+     walls included; with no path to them inside the room, the pathfinder took them back out
+     through the next room, over and over. Now only creeps within 3 tiles (as for fighting back
+     on the way), then the breach and the objectives.
+   - The leader waited outside for "stragglers" that were already fighting in the target room:
+     range across rooms was Infinity. Range now counts across borders, and members in the target
+     room are ahead, not stragglers.
+   - `check` had run before anyone had seen the room, so nothing was checked against the towers.
+     A `scout` node's success now runs the intel checks again, and a problem fails it (`ruled out
+     after scouting: …`, back to `ready` by default) before the units go in.
+   - The tower check summed the units' hits (a slow wear: a warning); towers focus one creep, and
+     W12S12 killed one every ~6 ticks. It's per creep now (see above).
 8. ATTACKS.md phases 2, 4 and 5 as they're needed.
 
 ## Decisions

@@ -202,7 +202,8 @@ The empire is split into these pieces:
     active campaign, the goal (a visible target with no objectives: `done`, and a loot directive
     if there's energy left), the 3000-tick deployment limit, the target's safe mode (interrupts
     `attack`: a built-in wait, then the node resumes with its state), node timeouts, and the
-    running step's `advance`. Its outcome's edge starts the next node or ends the deployment
+    running step's `advance`. A `scout` node's success runs the forecast's intel checks again
+    with the fresh target record, and fails it if they find a problem. Its outcome's edge starts the next node or ends the deployment
     (back to `ready`, recorded in the history: path, creeps spawned/lost/left, objectives
     destroyed; the last 5 kept). Journaled as `campaignStart/Node/Done/Ready/Cancelled`.
     Spawning ahead: once the nodes before the next one with new units are expected to end within
@@ -212,14 +213,15 @@ The empire is split into these pieces:
     estimate (scout: the trip; group: 25 once all are there; attack/dismantle: a room's walk plus
     hits left at the units' power; starve: the fullest tower's shots × 1.5; wait: its
     conditions), and what `check` adds with the world and bases: survivors, the target's safe
-    mode (on, or charges ready), tower damage where units fight against their healing (a problem
-    if they'd die within 5 ticks), a long breach, a starve their storage may stall, and the dry
+    mode (on, or charges ready), a target never seen, tower damage where units fight against
+    their healing (towers focus one creep: a problem if one dies within 5 ticks, or all before
+    they break what's there), a long breach, a starve their storage may stall, and the dry
     run along the success path (units spawning ahead of the node that needs them, their oldest
     creep's life left at each node) as a `timeline:` line.
   - **Steps** ([campaigns/kinds/](campaigns/kinds/)): `scout` ends at once with a target seen in
     the last 1500 ticks, else a scout goes; `group` gathers the units at the meeting point (all,
-    or half once one has waited 500 ticks); `attack` moves out together, fights creeps first, then
-    the breach in order, then the objectives (dismantlers only structures), retreats to the
+    or half once one has waited 500 ticks); `attack` moves out together, fights creeps within 3 tiles
+    first (ones further off may be behind the walls), then the breach in order, then the objectives (dismantlers only structures), retreats to the
     meeting point below 40% health (with a healer) and goes back at 90%, fails when its units are
     gone or after 3 retreats without progress; `dismantle` moves out and retreats the same way,
     its dismantlers all on one structure: the breach, then objectives by tier and fewest effective

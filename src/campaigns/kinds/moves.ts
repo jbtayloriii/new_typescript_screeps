@@ -10,11 +10,15 @@ export const MEET_RANGE = 3;
 /** Campaign creeps fight back against hostile creeps this close, wherever they are. */
 export const SELF_DEFENSE_RANGE = 3;
 
-/** A hostile creep within SELF_DEFENSE_RANGE to fight back against, or null. */
+/**
+ * A hostile creep within SELF_DEFENSE_RANGE to fight back against (healers first, as in
+ * `chooseTarget`), or null. Only creeps this close: one further away may be behind walls, and
+ * chasing it sends the creep round through the next room.
+ */
 export function nearbyThreat(creep: MyCreepSnapshot, world: WorldSnapshot): CombatTarget | null {
     const room = world.getRoom(creep.pos.roomName);
-    const threat = room ? chooseTarget(creep.pos, room, 'none') : null;
-    return threat && getRange(creep.pos, threat.pos) <= SELF_DEFENSE_RANGE ? threat : null;
+    const near = room?.hostileCreeps.filter(h => getRange(creep.pos, h.pos) <= SELF_DEFENSE_RANGE) ?? [];
+    return room && near.length > 0 ? chooseTarget(creep.pos, { ...room, hostileCreeps: near }, 'none') : null;
 }
 
 /**

@@ -1,6 +1,10 @@
+import { Pos } from "snapshot/types";
 import { TerrainView } from "snapshot/world";
 import { roomCoords, roomNameAt } from "utils/room_names";
 import { RoomSide } from "./types";
+
+/** Tiles across a room. */
+const ROOM_SIZE = 50;
 
 export const ROOM_SIDES: readonly RoomSide[] = ['top', 'right', 'bottom', 'left'];
 
@@ -87,4 +91,17 @@ export function acrossBorder(room: RoomName, side: RoomSide, tile: { x: number; 
 /** The side a tile is one in from (the first, for corners), if any. */
 export function sideOfTile(x: number, y: number): RoomSide | undefined {
     return ROOM_SIDES.find(side => depthFromSide(side, x, y) === 1);
+}
+
+/**
+ * Range between two positions that may be in different rooms, counting tiles across the borders
+ * (the exit tiles on either side of a border are 1 apart). Infinity for invalid room names.
+ */
+export function worldRange(a: Pos, b: Pos): number {
+    const ra = roomCoords(a.roomName);
+    const rb = roomCoords(b.roomName);
+    if (!ra || !rb) {
+        return Infinity;
+    }
+    return Math.max(Math.abs(ra.x * ROOM_SIZE + a.x - rb.x * ROOM_SIZE - b.x), Math.abs(ra.y * ROOM_SIZE + a.y - rb.y * ROOM_SIZE - b.y));
 }

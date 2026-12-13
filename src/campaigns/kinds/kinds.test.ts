@@ -90,15 +90,24 @@ describe('attack: advance', () => {
 });
 
 describe('attack: decide', () => {
-    test('in the target room: hostile creeps first, then the breach in order (dismantlers only structures)', () => {
+    test('in the target room: hostile creeps nearby first, then the breach in order (dismantlers only structures)', () => {
         const c = ctx(theirRoom()
             .withMyCreep('m1', 23, 25, { memory: campaignMemory('melee', 'main') })
             .withMyCreep('d1', 23, 24, { memory: campaignMemory('dismantler', 'main') })
-            .withHostile(30, 30, { id: 'enemy' as Id<Creep> })
+            .withHostile(25, 27, { id: 'enemy' as Id<Creep> })
             .build());
         const intents = attackStep.decide(ATTACK, formed(), withBreach(), creepsOf(c), c);
-        expect(intents).toContainEqual({ kind: 'move', creepName: 'm1', target: expect.objectContaining({ x: 30, y: 30 }), range: 1 });
+        expect(intents).toContainEqual({ kind: 'move', creepName: 'm1', target: expect.objectContaining({ x: 25, y: 27 }), range: 1 });
         expect(intents).toContainEqual({ kind: 'dismantle', creepName: 'd1', targetId: 'ramp' });
+    });
+
+    test('hostile creeps further off are left alone (they may be behind the walls): the breach', () => {
+        // In W12S12 the fighters chased workers inside the walls, and the pathfinder took them back out of the room.
+        const c = ctx(theirRoom()
+            .withMyCreep('m1', 23, 25, { memory: campaignMemory('melee', 'main') })
+            .withHostile(30, 30, { id: 'worker' as Id<Creep> })
+            .build());
+        expect(attackStep.decide(ATTACK, formed(), withBreach(), creepsOf(c), c)).toEqual([{ kind: 'attack', creepName: 'm1', targetId: 'ramp' }]);
     });
 
     test('once the breach is down, the objectives', () => {
@@ -119,6 +128,31 @@ describe('attack: decide', () => {
         expect(intents).toEqual([
             { kind: 'move', creepName: 'm1', target: { x: 22, y: 25, roomName: 'W3N1' }, range: 1 },
         ]);
+    });
+
+    test('the leader waits for stragglers, counting range across the border', () => {
+        const waiting = ctx(aRoom('W2N1')
+            .withMyCreep('m1', 5, 25, { memory: campaignMemory('melee', 'main') })
+            .withMyCreep('h1', 20, 25, { memory: campaignMemory('healer', 'main') })
+            .build());
+        expect(attackStep.decide(ATTACK, formed(), withBreach(), creepsOf(waiting), waiting).filter(i => 'creepName' in i && i.creepName === 'm1')).toEqual([]);
+        // W2N1's top edge meets W2N2's bottom edge: 25,1 and 25,48 are 2 apart.
+        const close = ctx(
+            aRoom('W2N1').withMyCreep('m1', 25, 1, { memory: campaignMemory('melee', 'main') }).build(),
+            aRoom('W2N2').withMyCreep('m2', 25, 48, { memory: campaignMemory('melee', 'main') }).build(),
+        );
+        expect(attackStep.decide(ATTACK, formed(), withBreach(), creepsOf(close), close))
+            .toContainEqual({ kind: 'move', creepName: 'm1', target: { x: 22, y: 25, roomName: 'W3N1' }, range: 1 });
+    });
+
+    test('members already in the target room are ahead, not stragglers: the leader goes in after them', () => {
+        // In W12S12 the leader waited at W11S12 1,11 while the others fought and died.
+        const c = ctx(
+            aRoom('W2N1').withMyCreep('m1', 3, 25, { memory: campaignMemory('melee', 'main') }).build(),
+            aRoom('W3N1').withMyCreep('m2', 40, 25, { memory: campaignMemory('melee', 'main') }).build(),
+        );
+        expect(attackStep.decide(ATTACK, formed(), withBreach(), creepsOf(c), c))
+            .toContainEqual({ kind: 'move', creepName: 'm1', target: { x: 22, y: 25, roomName: 'W3N1' }, range: 1 });
     });
 
     test('retreating, or still forming: hold at the meeting point', () => {

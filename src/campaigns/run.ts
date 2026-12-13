@@ -5,7 +5,7 @@ import { MyCreepSnapshot } from "snapshot/types";
 import { WorldSnapshot } from "snapshot/world";
 import { RUNTIMES } from "./kinds";
 import { meetingPos, RunContext } from "./kinds/runtime";
-import { estimateNode, MAX_SPAWN_AHEAD } from "./forecast";
+import { estimateNode, intelChecks, MAX_SPAWN_AHEAD } from "./forecast";
 import { allocateSpawns, CampaignBase, maintainSpawns, nodeNeeds, spawnBases } from "./spawning";
 import { bodyCost } from "spawning/body";
 import { resolveEdge, SAFE_MODE_WAIT } from "./plan";
@@ -294,12 +294,29 @@ function runDeployment(c: Campaign, before: Deployment, creeps: readonly MyCreep
         }
         outcome = advanced.outcome;
         note = advanced.note;
+        const ruledOut = node.kind === 'scout' && outcome === 'success' ? checkAfterScouting(c, d, input) : undefined;
+        if (ruledOut) {
+            outcome = 'failed';
+            note = ruledOut;
+        }
     }
     d = { ...d, running: current };
     if (!outcome) {
         return { patch: { deployment: d }, events };
     }
     return fire(c, d, node, outcome, note, tick, events, end);
+}
+
+/**
+ * The intel checks again once the scout has seen the target (`check` may have run before anyone
+ * had): the reason to stop there if they find a problem, before the units go in.
+ */
+function checkAfterScouting(c: Campaign, d: Deployment, input: CampaignPlanInput): string | undefined {
+    if (!input.bases || d.bodyEnergy === undefined) {
+        return undefined;
+    }
+    const { problems } = intelChecks(c, { world: input.world, intel: input.intel, bases: input.bases }, d.bodyEnergy);
+    return problems.length > 0 ? `ruled out after scouting: ${problems.join('; ')}` : undefined;
 }
 
 /** Follows the edge for a node's outcome. */
