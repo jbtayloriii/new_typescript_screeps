@@ -134,6 +134,13 @@ describe('executeIntents', () => {
         expect(flag.remove).toHaveBeenCalled();
     });
 
+    test('withdraws a given amount', () => {
+        (creep as unknown as Record<string, unknown>).withdraw = jest.fn(() => OK);
+        objects['st'] = mockInstanceOf<StructureStorage>({ id: 'st' as Id<StructureStorage> });
+        executeIntents([{ kind: 'withdraw', creepName: 'c1', targetId: 'st' as Id<StructureStorage>, resource: RESOURCE_POWER, amount: 70 }]);
+        expect(creep.withdraw).toHaveBeenCalledWith(objects['st'], RESOURCE_POWER, 70);
+    });
+
     test('processes power and observes rooms', () => {
         const powerSpawnId = 'ps' as Id<StructurePowerSpawn>;
         const observerId = 'obs' as Id<StructureObserver>;

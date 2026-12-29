@@ -40,7 +40,7 @@ export function executeIntent(intent: Intent): IntentReturnCode {
         case 'transfer':
             return withCreepAndTarget(intent.creepName, intent.targetId, (c, t) => c.transfer(t, intent.resource));
         case 'withdraw':
-            return withCreepAndTarget(intent.creepName, intent.targetId, (c, t) => c.withdraw(t, intent.resource));
+            return withCreepAndTarget(intent.creepName, intent.targetId, (c, t) => c.withdraw(t, intent.resource, intent.amount));
         case 'pickup':
             return withCreepAndTarget(intent.creepName, intent.targetId, (c, t) => c.pickup(t));
         case 'build':

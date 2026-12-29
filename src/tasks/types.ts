@@ -15,7 +15,7 @@ import { Campaign } from "campaigns/types";
  * `memory.taskName` matches.
  */
 
-export type TaskType = 'mine' | 'haul' | 'fill' | 'upgrade' | 'build' | 'repair' | 'scout' | 'remoteMine' | 'claim' | 'loot' | 'squad' | 'campaign' | 'highwayScout';
+export type TaskType = 'mine' | 'haul' | 'fill' | 'upgrade' | 'build' | 'repair' | 'scout' | 'remoteMine' | 'claim' | 'loot' | 'squad' | 'campaign' | 'highwayScout' | 'processPower';
 
 interface TaskMemoryBase {
     /** Unique name, e.g. "W1N1_harvest_3". Creeps refer to their task by this name. */
@@ -101,6 +101,11 @@ export interface CampaignTaskMemory extends TaskMemoryBase {
     readonly helper?: boolean;
 }
 
+/** Processes the base's power into Global Power Level (see `tasks/process_power_task.ts`). */
+export interface ProcessPowerTaskMemory extends TaskMemoryBase {
+    readonly type: 'processPower';
+}
+
 export interface UpgradeTaskMemory extends TaskMemoryBase {
     readonly type: 'upgrade';
 }
@@ -126,7 +131,8 @@ export type TaskMemory =
     | LootTaskMemory
     | SquadTaskMemory
     | CampaignTaskMemory
-    | HighwayScoutTaskMemory;
+    | HighwayScoutTaskMemory
+    | ProcessPowerTaskMemory;
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 

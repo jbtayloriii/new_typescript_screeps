@@ -67,6 +67,7 @@ export function replanIfOutdated(room: Room, baseMemory: BaseMemory, tick: numbe
         baseMemory.layoutWarnings = plan.warnings;
         if (plan.controllerContainer) baseMemory.controllerContainer = plan.controllerContainer;
         if (plan.upgradeSpots) baseMemory.upgradeSpots = plan.upgradeSpots;
+        baseMemory.operatorTile = plan.operatorTile;
         // Recomputed from the new layout by the survey.
         delete baseMemory.overflowUpgradeSpots;
         // Place construction sites from the new layout right away.

@@ -47,6 +47,7 @@ export class Base {
         layoutWarnings: plan.warnings,
         controllerContainer: plan.controllerContainer,
         upgradeSpots: plan.upgradeSpots,
+        operatorTile: plan.operatorTile,
       };
     }
 

@@ -3,6 +3,7 @@ import { getRange } from "snapshot/queries";
 import { MyCreepSnapshot, Pos, RoomSnapshot } from "snapshot/types";
 import { WorldSnapshot } from "snapshot/world";
 import { basePlanCoordToBuildingObj } from "utils/string_utils";
+import { canProcessPower } from "./process_power_task";
 import { needsHauling } from "./mine_task";
 import { Directive, isMilitary } from "directives/types";
 import { MineTaskMemory, TaskMemory, TaskSpec } from "./types";
@@ -46,6 +47,7 @@ export function findContainerTile(baseLayout: BaseMemory['baseLayout'], source: 
  * - A haul task once any source needs hauling: it has a container, or a miner works it (kept
  *   afterwards, so existing haulers keep working).
  * - A fill task while the base has a storage (it ends itself if the storage is lost).
+ * - A power processing task from RCL 8 with a power spawn and a storage (it ends itself without them).
  * - Upgrade while the controller is mine; build while there are sites; repair always.
  * - A routine scout from RCL 2.
  * - One task per active directive assigned to the base; tasks whose directive ended are dropped.
@@ -70,6 +72,9 @@ export function planTasks(input: PlanTasksInput): TaskChanges {
     }
     if (!has('fill') && home.structures.some(s => s.structureType === STRUCTURE_STORAGE && s.owner === 'me')) {
         create.push({ type: 'fill' });
+    }
+    if (!has('processPower') && canProcessPower(home)) {
+        create.push({ type: 'processPower' });
     }
     if (home.controller?.my && !has('upgrade')) {
         create.push({ type: 'upgrade' });

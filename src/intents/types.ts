@@ -16,7 +16,8 @@ import { JournalEvent } from "journal/types";
 export type MoveIntent = { kind: 'move'; creepName: string; target: Pos; range: number; route?: readonly RoomName[] };
 export type HarvestIntent = { kind: 'harvest'; creepName: string; targetId: Id<Source | Mineral> };
 export type TransferIntent = { kind: 'transfer'; creepName: string; targetId: Id<AnyStoreStructure | Creep>; resource: ResourceConstant };
-export type WithdrawIntent = { kind: 'withdraw'; creepName: string; targetId: Id<AnyStoreStructure | Tombstone | Ruin>; resource: ResourceConstant };
+/** `amount`: how much to take; missing means as much as fits. */
+export type WithdrawIntent = { kind: 'withdraw'; creepName: string; targetId: Id<AnyStoreStructure | Tombstone | Ruin>; resource: ResourceConstant; amount?: number };
 export type PickupIntent = { kind: 'pickup'; creepName: string; targetId: Id<Resource> };
 export type BuildIntent = { kind: 'build'; creepName: string; targetId: Id<ConstructionSite> };
 export type RepairIntent = { kind: 'repair'; creepName: string; targetId: Id<Structure> };

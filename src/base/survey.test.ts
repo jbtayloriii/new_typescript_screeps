@@ -1,17 +1,31 @@
 import { beforeEach, describe, expect, test } from '@jest/globals';
-import { mockGlobal } from 'screeps-jest';
+import { mockGlobal, mockInstanceOf } from 'screeps-jest';
 import { loadTestRoom, TEST_ROOM_SPAWNS } from 'pathfinding/testdata/test_rooms';
 import { aBaseMemory } from 'testing/builders/context';
 import { aRoom } from 'testing/builders/room_snapshot_builder';
 import { worldOf } from 'testing/builders/world';
 import { initRooms } from 'testing/mocks';
-import { surveyHighways } from './survey';
+import { surveyBase, surveyHighways } from './survey';
 
 const open = () => Array.from({ length: 50 }, () => Array<number>(50).fill(0));
 const walled = () => Array.from({ length: 50 }, () => Array<number>(50).fill(TERRAIN_MASK_WALL));
 const spawn = TEST_ROOM_SPAWNS.W11S14;
 const exits = { W11S14: ['W10S14', 'W11S13'], W11S13: ['W10S13'], W10S14: ['W10S13'], W10S13: ['W10S14'] };
 const world = (tick: number) => worldOf([aRoom('W11S14').withTick(tick).withRcl(8).build()], { exits });
+
+describe('surveyBase', () => {
+    const room = mockInstanceOf<Room>({ name: 'W11S14', controller: undefined });
+    const layout = { 4: ['19_20_T'], 5: ['20_20_R'], 8: ['20_19_P'] };
+
+    test("fills in the operator's tile for bases planned before it was saved, once", () => {
+        const memory = aBaseMemory({ baseLayout: layout, sourceDistances: {} });
+        surveyBase(room, memory);
+        expect(memory.operatorTile).toEqual({ x: 20, y: 20 });
+        const none = aBaseMemory({ baseLayout: layout, sourceDistances: {}, operatorTile: null });
+        surveyBase(room, none);
+        expect(none.operatorTile).toBeNull();
+    });
+});
 
 describe('surveyHighways', () => {
     beforeEach(() => {

@@ -1,7 +1,7 @@
 # Power harvesting — design
 
-Status: steps 1 (resources in snapshots, new intents) and 3 (highway scouting) are done, and RCL 8
-bases build the power spawn and observer. Processing and harvesting are still design.
+Status: steps 1–3 (resources in snapshots and new intents, processing, highway scouting) are done,
+and RCL 8 bases build the power spawn and observer. Harvesting is still design.
 
 ## Goals
 
@@ -37,7 +37,7 @@ and full-speed processing uses 50, so one bank at a time is plenty.
 - The layout plans the power spawn (core ring, or the spawn stamp if a nuker is already in the
   ring) and the observer (spawn stamp).
 - RCL 8 bases build both (they're off `NOT_YET_BUILT` in
-  [base/construction.ts](../src/base/construction.ts)). Nothing uses the power spawn yet.
+  [base/construction.ts](../src/base/construction.ts)).
 - Snapshots carry `resources` (anything besides energy) on structures, creeps, ruins and
   tombstones, and `powerBank` (`power`, `ticksToDecay`) on banks.
 - `processPower` and `observeRoom` intents. `withdraw`, `transfer` and `pickup` already take any
@@ -135,21 +135,25 @@ by directive.
 
 ## Processing
 
+Built: [tasks/process_power_task.ts](../src/tasks/process_power_task.ts), one task per RCL 8 base with
+a power spawn and a storage. The tasks panel shows the power in stock and what it's waiting for.
+
 - `processPower` runs whenever the power spawn holds 1 power and 50 energy.
 - One **operator** loads it: 16 `CARRY`, 1 `MOVE`, on the core's center tile, next to both storage
-  and the power spawn. With the power spawn in the spawn stamp, it has to walk, so it needs more
-  `MOVE`.
+  and the power spawn. The layout planner saves the tile as `BaseMemory.operatorTile`. It brings only
+  as much energy as the power in stock needs.
+- A base without that tile (a nuker or power spawn placed by hand) gets no operator, and the tasks
+  panel says "no operator tile".
 - It loads only while storage is above 100,000 energy, and stops below 60,000. The gap keeps it from
   switching on and off. The power spawn uses up what it holds after loading stops.
-- No operator is spawned while there's no power in stock.
+- No operator is spawned while there's no power in storage, or before storage reaches 100,000 energy.
 - This is a first piece of the hub manager in [BASE_LAYOUT.md](BASE_LAYOUT.md). Give it only the
   power chore for now.
 
 ## Suggested order
 
 1. **Resources in snapshots and new intents.** No behavior change. ✅
-2. **Processing**: the operator and the throttle. The power spawn is already off `NOT_YET_BUILT`, so
-   every RCL 8 base spends 100,000 energy building one.
+2. **Processing**: the operator and the throttle. ✅
 3. **Highway scouting**: paths, bank intel, the observer. Watch real banks before spending on them. ✅
 4. **Harvesting** from the console: `cmd.powerHarvest(room)`.
 5. **Automation**: automatic `powerHarvest` directives, journal events, a `power` HUD panel.

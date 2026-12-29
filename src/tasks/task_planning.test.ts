@@ -120,6 +120,13 @@ describe('planTasks', () => {
         ]);
     });
 
+    test('processes power from RCL 8 with a power spawn and a storage', () => {
+        const room = (rcl: number) => aRoom().withRcl(rcl).withStructure(STRUCTURE_POWER_SPAWN, 20, 20);
+        expect(planTasks(input(room(8).withStructure(STRUCTURE_STORAGE, 21, 21))).create).toContainEqual({ type: 'processPower' });
+        expect(planTasks(input(room(8))).create).not.toContainEqual({ type: 'processPower' });
+        expect(planTasks(input(room(7).withStructure(STRUCTURE_STORAGE, 21, 21))).create).not.toContainEqual({ type: 'processPower' });
+    });
+
     test('a highway scouting directive gets its task, dropped when the directive ends', () => {
         const d: Directive = { id: 'd6', type: 'highwayScout', targetRoom: 'W1N1', source: 'auto', status: 'active', createdAt: 1, baseRoomName: 'W1N1' };
         expect(planTasks(input(aRoom().withRcl(1), [], { directives: [d] })).create)

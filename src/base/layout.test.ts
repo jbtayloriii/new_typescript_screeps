@@ -46,6 +46,7 @@ describe('replanIfOutdated', () => {
         expect(memory.layoutVersion).toBe(LAYOUT_VERSION);
         expect(memory.layoutWarnings).toEqual([]);
         expect(memory.controllerContainer).toEqual({ x: 31, y: 8 });
+        expect(memory.operatorTile).toEqual(expect.objectContaining({ x: expect.any(Number), y: expect.any(Number) }));
         expect(memory.lastBaseLayoutPlanTick).toBe(0);
         expect(Object.values(memory.baseLayout).flat()).toContain('31_8_c');
         expect(memory.baseLayout[1]).toContain('30_18_s');

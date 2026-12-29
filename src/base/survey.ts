@@ -4,7 +4,7 @@ import { WorldSnapshot } from "snapshot/world";
 import { encodeRoute } from "tasks/remote_roads";
 import { REMOTE_DISTANCE_ESTIMATE } from "tasks/remote_mine_task";
 import { basePlanCoordToBuildingObj } from "utils/string_utils";
-import { chooseOverflowUpgradeSpots, chooseUpgradeSpots, UpgradeSpotInput } from "pathfinding/base_layout_utils";
+import { chooseOverflowUpgradeSpots, chooseUpgradeSpots, findOperatorTile, UpgradeSpotInput } from "pathfinding/base_layout_utils";
 
 /** A remote room the survey should measure: its name and source positions (from intel). */
 export interface RemoteToSurvey {
@@ -21,6 +21,7 @@ const REMOTE_PATH_MAX_ROOMS = 4;
  * in on the next tick:
  * - path lengths from the spawn to each source and each remote source;
  * - a road route to each remote room (built later, in stages: see `tasks/remote_roads.ts`);
+ * - the power operator's tile, for bases whose layout was planned before the planner saved it;
  * - upgrade spots, for bases whose layout was planned before the planner chose them, and
  *   overflow upgrade spots (recomputed after a replan, which clears them).
  * Remote measurements for rooms that are no longer remotes are dropped.
@@ -35,6 +36,10 @@ export function surveyBase(room: Room, baseMemory: BaseMemory, remotes: readonly
             distances[source.id] = PathFinder.search(spawnPos, { pos: source.pos, range: 1 }, { maxRooms: 1 }).path.length;
         }
         baseMemory.sourceDistances = distances;
+    }
+
+    if (baseMemory.operatorTile === undefined) {
+        baseMemory.operatorTile = findOperatorTile(baseMemory.baseLayout);
     }
 
     if ((!baseMemory.upgradeSpots || !baseMemory.overflowUpgradeSpots) && baseMemory.controllerContainer && room.controller) {

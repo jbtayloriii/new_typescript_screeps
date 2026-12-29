@@ -1,7 +1,7 @@
 import { describe, expect, test } from '@jest/globals';
 import { BaseLayoutMap, Coordinate } from 'global_types';
 import {
-    BuiltStructure, chooseControllerContainerTile, chooseOverflowUpgradeSpots, chooseUpgradeSpots, findStampSlots, getInitialBaseCenter, GRID_SLOTS, planBaseLayout, planCore,
+    BuiltStructure, chooseControllerContainerTile, chooseOverflowUpgradeSpots, chooseUpgradeSpots, findOperatorTile, findStampSlots, getInitialBaseCenter, GRID_SLOTS, planBaseLayout, planCore,
     PROTECTED_STRUCTURES, PROTECTIVE_RAMPART_RCL,
 } from './base_layout_utils';
 import { BaseLayoutMapObj } from './base_layout_map_obj';
@@ -157,6 +157,14 @@ describe('planBaseLayout', () => {
         expect(Math.max(Math.abs(nuker.x - center.x), Math.abs(nuker.y - center.y))).toBeGreaterThan(1);
     });
 
+    test.each(ROOMS)('%s saves the core center as the power operator\'s tile', room => {
+        const input = layoutInputFor(room);
+        const { layout, operatorTile } = planBaseLayout(input);
+        expect(operatorTile).toEqual(planCore(input).center);
+        // Bases planned before it was saved find the same tile in their layout after a Memory round trip.
+        expect(findOperatorTile(JSON.parse(JSON.stringify(layout)))).toEqual(operatorTile);
+    });
+
     test('keeps a saved controller container tile', () => {
         const plan = planBaseLayout(layoutInputFor('W23S31', {
             existing: { layout: {}, built: [], controllerContainer: { x: 27, y: 6 } },
@@ -264,6 +272,7 @@ describe('replanning an existing base', () => {
         expect(plan.layout[8]).toContain(`${powerSpawn.x}_${powerSpawn.y}_N`);
         expect(countUpTo(plan.layout, STRUCTURE_NUKER, 8)).toBe(1);
         expect(countUpTo(plan.layout, STRUCTURE_POWER_SPAWN, 8)).toBe(1);
+        expect(plan.operatorTile).toBeNull();
     });
 
     test('roads avoid a built link the layout did not plan', () => {

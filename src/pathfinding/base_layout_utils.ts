@@ -129,6 +129,8 @@ export interface LayoutPlan {
     readonly controllerContainer?: Coordinate;
     /** Where upgraders stand (see `chooseUpgradeSpots`). */
     readonly upgradeSpots?: Coordinate[];
+    /** Where the power operator stands (see `findOperatorTile`), or null if there's no such tile. */
+    readonly operatorTile: Coordinate | null;
 }
 
 /** The pure part of a plan, which the PathFinder steps add to. */
@@ -276,7 +278,25 @@ export function planBaseLayout(input: LayoutInput): LayoutPlan {
             warnings.push(`only ${upgradeSpots.length} upgrade spot by the controller container`);
         }
     }
-    return { layout, warnings, controllerContainer, upgradeSpots };
+    return { layout, warnings, controllerContainer, upgradeSpots, operatorTile: findOperatorTile(layout) };
+}
+
+/**
+ * The tile the power operator works from without moving: the core's center, when both the storage
+ * and the power spawn are in the ring around it. In a layout, that's the tile touching both with
+ * nothing but a rampart on it. Null if the power spawn is in the spawn stamp instead.
+ */
+export function findOperatorTile(layout: BaseLayoutMap): Coordinate | null {
+    const planned = Object.values(layout).flat().map(basePlanCoordToBuildingObj);
+    const at = (structure: BuildableStructureConstant) => planned.find(p => p.structure === structure)?.coord;
+    const storage = at(STRUCTURE_STORAGE);
+    const powerSpawn = at(STRUCTURE_POWER_SPAWN);
+    if (!storage || !powerSpawn) {
+        return null;
+    }
+    const buildings = new Set(planned.filter(p => p.structure !== STRUCTURE_RAMPART).map(p => key(p.coord)));
+    return planned.find(p => p.structure === STRUCTURE_RAMPART && !buildings.has(key(p.coord))
+        && range(p.coord, storage) === 1 && range(p.coord, powerSpawn) === 1)?.coord ?? null;
 }
 
 /**

@@ -56,6 +56,7 @@ The empire is split into these pieces:
   | `build` (while there are sites) | 1–3, by remaining work | gather energy, build the most important site (build priority order), closest among equals; done when none are left |
   | `repair` | 1 | repair critical structures, then damaged ones, then the weakest wall/rampart below its RCL target (only walls in the base layout); else upgrade |
   | `scout` (routine, from RCL 2) | one `[MOVE]`, only while a nearby room's intel is stale | visit rooms within 2 exits whose intel is missing or old, closest first |
+  | `processPower` (RCL 8 with a power spawn and a storage) | one operator (16 `CARRY`, 1 `MOVE`), only with power in storage and 100k energy | carry power and energy from storage to the power spawn, standing between them; stop below 60k energy. The power spawn processes whatever it holds |
   | `highwayScout` (per highwayScout directive) | one `[MOVE]` scout, only without an observer | see the highway rooms in reach regularly, to find power banks; see "Highway scouting" below |
   | `scout` (per scout directive) | one `[MOVE]` | go to the directive's room until it's been seen |
   | `remoteMine` (one per remote mine directive) | a miner per source, haulers, and (from 1300 capacity) a reserver | mine the remote room's sources and haul the energy home; see "Remote mining" below |
@@ -426,7 +427,7 @@ in Memory must survive `JSON.stringify` (no `Map`, `Set` or class instances).
   next version number to `MIGRATIONS` in [memory/migrations.ts](memory/migrations.ts). Migrations
   run once each, in order, on global reset. Never edit one that has been deployed.
 - `bases_v3[roomName]`: base layout (`baseLayout`, `layoutVersion`, `layoutWarnings`,
-  `controllerContainer`) and construction planning state, plus survey results
+  `controllerContainer`, `upgradeSpots`, `operatorTile`) and construction planning state, plus survey results
   (`sourceDistances`, `remoteDistances`, `remoteRoutes`, `highways`).
 - `tasks[baseRoomName]`: the saved state of each of the base's tasks.
 - `nextTaskId`: counter for unique task names.

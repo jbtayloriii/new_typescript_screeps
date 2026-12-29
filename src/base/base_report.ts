@@ -1,4 +1,5 @@
 import { knownPowerBanks } from "highways/highways";
+import { processPowerStatus } from "tasks/process_power_task";
 import { MyCreepSnapshot, RoomSnapshot } from "snapshot/types";
 import { SpawnPlan, SpawnQueueStatus } from "spawning/plan_spawns";
 import { upgradeWorkBudget } from "tasks/economy";
@@ -185,6 +186,8 @@ function taskDetail(
             const stale = staleNeighbors(input.contextFor(task)).length;
             return stale === 0 ? 'neighbors fresh' : `${stale} to scout`;
         }
+        case 'processPower':
+            return processPowerStatus(input.contextFor(task));
         case 'highwayScout': {
             const { baseMemory, intel, world } = input.contextFor(task);
             const rooms = Object.keys(baseMemory.highways?.paths ?? {});

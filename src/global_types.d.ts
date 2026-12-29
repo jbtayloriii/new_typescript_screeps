@@ -84,6 +84,11 @@ declare global {
     // upgrade budget (see chooseOverflowUpgradeSpots). From base/survey.ts; recomputed after a replan
     overflowUpgradeSpots?: Coordinate[];
 
+    // Where the power operator stands: the core's center, touching both storage and the power spawn.
+    // Null if the layout has no such tile (a nuker took the power spawn's place in the core): no operator. From the
+    // layout planner, or base/survey.ts for bases planned before it (see findOperatorTile)
+    operatorTile?: Coordinate | null;
+
     // Path length from the initial spawn to each remote source, filled in by base/survey.ts
     remoteDistances?: { [sourceId: string]: number };
 
