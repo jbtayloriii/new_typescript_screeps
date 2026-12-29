@@ -1,3 +1,6 @@
+import { HIGHWAY_MAX_TICKS, isBlockedRoom, pathExits, planHighwaySurvey } from "highways/highways";
+import { IntelMap } from "intel/types";
+import { WorldSnapshot } from "snapshot/world";
 import { encodeRoute } from "tasks/remote_roads";
 import { REMOTE_DISTANCE_ESTIMATE } from "tasks/remote_mine_task";
 import { basePlanCoordToBuildingObj } from "utils/string_utils";
@@ -97,6 +100,42 @@ function surveyRemotes(room: Room, baseMemory: BaseMemory, spawnPos: RoomPositio
     }
     baseMemory.remoteDistances = distances;
     baseMemory.remoteRoutes = routes;
+}
+
+/** A room counts as reached this close to its center: a few tiles in from the exit. */
+const HIGHWAY_ARRIVE_RANGE = 22;
+/** Enough for a path HIGHWAY_MAX_TICKS long through winding rooms. */
+const HIGHWAY_MAX_OPS = 20000;
+
+/**
+ * Keeps `BaseMemory.highways` up to date while the base scouts highways, and drops it otherwise.
+ * Searches at most one path a tick, to spread the CPU. Rooms that can't be reached within
+ * HIGHWAY_MAX_TICKS are left out, and tried again at the next replan.
+ */
+export function surveyHighways(baseRoom: RoomName, baseMemory: BaseMemory, world: WorldSnapshot, intel: IntelMap, scouting: boolean): void {
+    if (!scouting) {
+        delete baseMemory.highways;
+        return;
+    }
+    const survey = baseMemory.highways = planHighwaySurvey(baseMemory.highways, baseRoom, world, intel);
+    const target = survey.queue.shift();
+    if (!target) {
+        return;
+    }
+    const [x, y] = baseMemory.initialSpawn.split('_').map(Number);
+    const costs = roadPreferringCosts(baseRoom, baseMemory);
+    // With these costs, the path's cost is the ticks an unburdened creep takes.
+    const result = PathFinder.search(new RoomPosition(x, y, baseRoom), { pos: new RoomPosition(25, 25, target), range: HIGHWAY_ARRIVE_RANGE }, {
+        plainCost: 1,
+        swampCost: 5,
+        maxCost: HIGHWAY_MAX_TICKS,
+        maxOps: HIGHWAY_MAX_OPS,
+        roomCallback: room => isBlockedRoom(room, baseRoom, world, intel) ? false : costs(room),
+    });
+    // An empty path means the search failed: the base is never in the target room itself.
+    if (!result.incomplete && result.path.length > 0) {
+        survey.paths[target] = { ticks: result.cost, exits: pathExits(result.path) };
+    }
 }
 
 /**

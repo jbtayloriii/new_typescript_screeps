@@ -1,3 +1,4 @@
+import { knownPowerBanks } from "highways/highways";
 import { MyCreepSnapshot, RoomSnapshot } from "snapshot/types";
 import { SpawnPlan, SpawnQueueStatus } from "spawning/plan_spawns";
 import { upgradeWorkBudget } from "tasks/economy";
@@ -183,6 +184,12 @@ function taskDetail(
             }
             const stale = staleNeighbors(input.contextFor(task)).length;
             return stale === 0 ? 'neighbors fresh' : `${stale} to scout`;
+        }
+        case 'highwayScout': {
+            const { baseMemory, intel, world } = input.contextFor(task);
+            const rooms = Object.keys(baseMemory.highways?.paths ?? {});
+            const banks = rooms.reduce((sum, room) => sum + knownPowerBanks(intel, room, world.tick).length, 0);
+            return `${rooms.length} rooms, ${banks} bank${banks === 1 ? '' : 's'}`;
         }
         case 'remoteMine':
             return isRemoteThreatened(task, input.contextFor(task)) ? 'paused: hostiles' : undefined;

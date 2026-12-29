@@ -10,7 +10,8 @@ import { summarizeLayout } from "visuals/layout_overlay";
 import { VISUALS_DURATION } from "visuals/settings";
 import { JournalEvent } from "journal/types";
 import { formatEvent } from "journal/journal";
-import { RoomIntel } from "intel/types";
+import { IntelMap, RoomIntel } from "intel/types";
+import { knownPowerBanks } from "highways/highways";
 import { armedTowers, attackProfile } from "military/attack_profile";
 
 /**
@@ -21,6 +22,7 @@ import { armedTowers, attackProfile } from "military/attack_profile";
  *   cmd.scout('W5N5', { base: 'W1N1' })   scout a room from a given base
  *   cmd.claim('W2N3', { x: 20, y: 25 })   claim a room, with the first spawn at (20, 25)
  *   cmd.loot('W4N4')                      carry a room's loose energy home
+ *   cmd.highways()                        highway rooms in reach and the power banks seen there
  *   cmd.list() / cmd.list(true)           active directives / including finished ones
  *   cmd.cancel('d3')                      cancel a directive
  *   cmd.layout('W1N1')                    print a base's planned layout and show it in the room
@@ -38,6 +40,8 @@ export interface Commands {
     attack(room: RoomName, opts?: { base?: RoomName, size?: number }): string;
     defend(room: RoomName, opts?: { base?: RoomName, size?: number }): string;
     escort(directiveId: string, opts?: { size?: number }): string;
+    highwayScout(base: RoomName): string;
+    highways(base?: RoomName): string;
     layout(room: RoomName, mode?: 'off'): string;
     journal(count?: number, room?: RoomName): string;
 }
@@ -54,6 +58,9 @@ export const HELP = `Directives (empire-level goals):
                                        checked and started. size: that many creeps (else sized from intel)
   cmd.defend(room, { base?, size? })   send a squad to keep a room clear (default 2)
   cmd.escort(id, { size? })            guard another directive's creeps (e.g. a claim)
+  cmd.highwayScout(base)               watch the highway rooms near a base for power banks (automatic at
+                                       RCL 8 with a power spawn or observer; sends a scout without one)
+  cmd.highways(base?)                  the highway rooms in reach and the power banks seen there
   cmd.list(includeEnded?)              list directives
   cmd.cancel(id)                       cancel a directive
   cmd.layout(room, 'off'?)             print a base's layout and warnings; show it in the room
@@ -107,6 +114,23 @@ export function formatAttackIntel(intel: RoomIntel | undefined, tick: number): s
         parts.push(`combat creeps ${intel.hostileCombatCreeps}`, `towers ${armedTowers(intel)}`, `structures ${intel.hostileStructures ?? 0}`);
     }
     return parts.join(' · ');
+}
+
+/** A base's highway rooms, closest first, with their power banks (see `cmd.highways`). */
+export function formatHighways(base: RoomName, survey: HighwaySurvey | undefined, intel: IntelMap, tick: number): string {
+    if (!survey) {
+        return `${base}: not scouting highways (cmd.highwayScout('${base}') starts it)`;
+    }
+    const paths = Object.entries(survey.paths).sort(([, a], [, b]) => a.ticks - b.ticks);
+    const searching = survey.queue.length > 0 ? `, ${survey.queue.length} still to search` : '';
+    const lines = [`${base}: ${paths.length} highway room${paths.length === 1 ? '' : 's'} in reach${searching}`];
+    for (const [room, path] of paths) {
+        const seen = intel[room] ? `seen ${tick - intel[room].lastSeen} ago` : 'not seen yet';
+        const banks = knownPowerBanks(intel, room, tick).map(b =>
+            ` · bank at ${b.x},${b.y}: ${b.power} power, ${shortNumber(b.hits)} hits, ${b.decaysAt - tick} ticks left, ${b.openSpots} open tiles`);
+        lines.push(`  ${room} · ${path.ticks} ticks away · ${seen}${banks.join('')}`);
+    }
+    return lines.join('\n');
 }
 
 /** A claim evaluation as console lines (see `cmd.evaluate`). */
@@ -217,6 +241,18 @@ export function createCommands(
             const spawnPos = opts.x !== undefined && opts.y !== undefined ? { x: opts.x, y: opts.y } : undefined;
             const assessment = assessClaim(room, base, { world: input.world, intel: input.intel, directives: input.directives }, { spawnPos });
             return formatClaimAssessment(room, base.roomName, assessment);
+        },
+
+        // The directive's room is the base itself.
+        highwayScout: (base) => addDirective('highwayScout', base, base),
+
+        highways(base) {
+            const { bases_v3: bases, intel } = getMemory();
+            if (base !== undefined && !bases[base]) {
+                return `Not a base: ${base}`;
+            }
+            const shown = base !== undefined ? [base] : Object.keys(bases);
+            return shown.length === 0 ? 'No bases.' : shown.map(b => formatHighways(b, bases[b].highways, intel ?? {}, getTick())).join('\n');
         },
 
         layout(room, mode) {

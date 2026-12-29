@@ -15,7 +15,7 @@ import { Campaign } from "campaigns/types";
  * `memory.taskName` matches.
  */
 
-export type TaskType = 'mine' | 'haul' | 'fill' | 'upgrade' | 'build' | 'repair' | 'scout' | 'remoteMine' | 'claim' | 'loot' | 'squad' | 'campaign';
+export type TaskType = 'mine' | 'haul' | 'fill' | 'upgrade' | 'build' | 'repair' | 'scout' | 'remoteMine' | 'claim' | 'loot' | 'squad' | 'campaign' | 'highwayScout';
 
 interface TaskMemoryBase {
     /** Unique name, e.g. "W1N1_harvest_3". Creeps refer to their task by this name. */
@@ -85,6 +85,14 @@ export interface SquadTaskMemory extends TaskMemoryBase {
     readonly directiveId: string;
 }
 
+/** Watches the highway rooms near the base for power banks. Runs a highwayScout directive. */
+export interface HighwayScoutTaskMemory extends TaskMemoryBase {
+    readonly type: 'highwayScout';
+    /** The base itself. */
+    readonly targetRoom: RoomName;
+    readonly directiveId: string;
+}
+
 /** Runs a campaign the base leads: its spawns and its creeps (see `campaigns/campaign_task.ts`). */
 export interface CampaignTaskMemory extends TaskMemoryBase {
     readonly type: 'campaign';
@@ -117,7 +125,8 @@ export type TaskMemory =
     | ClaimTaskMemory
     | LootTaskMemory
     | SquadTaskMemory
-    | CampaignTaskMemory;
+    | CampaignTaskMemory
+    | HighwayScoutTaskMemory;
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 

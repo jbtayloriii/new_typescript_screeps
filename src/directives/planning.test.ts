@@ -385,3 +385,38 @@ describe('planDirectives: attacks scout first', () => {
             .toEqual([{ id: 'd1', patch: { reason: expect.stringContaining('no base') } }]);
     });
 });
+
+describe('planDirectives: highway scouting', () => {
+    const room = (rcl: number, structure?: StructureConstant) => {
+        const b = aRoom('W1N1').withTick(100).withRcl(rcl);
+        return worldOf([(structure ? b.withStructure(structure, 10, 10) : b).build()]);
+    };
+    const created = (overrides: Partial<DirectivePlanInput>) => planDirectives(input(overrides)).create.filter(c => c.type === 'highwayScout');
+    const highwayScouting = (overrides: Partial<Directive> = {}) =>
+        directive({ type: 'highwayScout', targetRoom: 'W1N1', baseRoomName: 'W1N1', source: 'auto', status: 'active', ...overrides });
+
+    test('starts at RCL 8 with a power spawn or an observer, once', () => {
+        const expected = [{ type: 'highwayScout', targetRoom: 'W1N1', source: 'auto', baseRoomName: 'W1N1' }];
+        expect(created({ world: room(8, STRUCTURE_POWER_SPAWN) })).toEqual(expected);
+        expect(created({ world: room(8, STRUCTURE_OBSERVER) })).toEqual(expected);
+        expect(created({ world: room(8) })).toEqual([]);
+        expect(created({ world: room(7, STRUCTURE_OBSERVER) })).toEqual([]);
+        expect(created({ world: room(8, STRUCTURE_OBSERVER), directives: [highwayScouting()] })).toEqual([]);
+    });
+
+    test('a regular scout directive does not stop it', () => {
+        const scout = directive({ type: 'scout', targetRoom: 'W1N1', baseRoomName: 'W1N1', status: 'active' });
+        expect(created({ world: room(8, STRUCTURE_OBSERVER), directives: [scout] })).toHaveLength(1);
+    });
+
+    test('stays off once cancelled', () => {
+        expect(created({ world: room(8, STRUCTURE_OBSERVER), directives: [highwayScouting({ status: 'cancelled', endedAt: 50 })] })).toEqual([]);
+    });
+
+    test('ends when the base no longer qualifies, unless it was made by hand', () => {
+        expect(planDirectives(input({ world: room(7, STRUCTURE_OBSERVER), directives: [highwayScouting()] })).end).toHaveLength(1);
+        expect(planDirectives(input({ world: room(5), directives: [highwayScouting({ source: 'manual' })] })).end).toEqual([]);
+        expect(planDirectives(input({ bases: [], directives: [highwayScouting({ source: 'manual' })] })).end)
+            .toEqual([{ id: 'd0', status: 'done', reason: 'base lost' }]);
+    });
+});

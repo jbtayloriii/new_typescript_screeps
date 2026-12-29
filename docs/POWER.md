@@ -1,7 +1,7 @@
 # Power harvesting — design
 
-Status: step 1 (resources in snapshots, new intents) is done and RCL 8 bases build the power spawn
-and observer; the rest is design.
+Status: steps 1 (resources in snapshots, new intents) and 3 (highway scouting) are done, and RCL 8
+bases build the power spawn and observer. Processing and harvesting are still design.
 
 ## Goals
 
@@ -37,7 +37,7 @@ and full-speed processing uses 50, so one bank at a time is plenty.
 - The layout plans the power spawn (core ring, or the spawn stamp if a nuker is already in the
   ring) and the observer (spawn stamp).
 - RCL 8 bases build both (they're off `NOT_YET_BUILT` in
-  [base/construction.ts](../src/base/construction.ts)), but nothing uses them yet.
+  [base/construction.ts](../src/base/construction.ts)). Nothing uses the power spawn yet.
 - Snapshots carry `resources` (anything besides energy) on structures, creeps, ruins and
   tombstones, and `powerBank` (`power`, `ticksToDecay`) on banks.
 - `processPower` and `observeRoom` intents. `withdraw`, `transfer` and `pickup` already take any
@@ -47,7 +47,7 @@ and full-speed processing uses 50, so one bank at a time is plenty.
 
 | Directive | Lifetime | Created automatically when |
 | --- | --- | --- |
-| `highwayScout` | ongoing, one per base | the base is RCL 8 with a power spawn |
+| `highwayScout` | ongoing, one per base | the base is RCL 8 with a power spawn or an observer |
 | `powerHarvest` | one per bank | a known bank passes the checks below |
 
 A `powerHarvest` starts only when all of these hold. Each failed check gives a reason, shown by a
@@ -62,28 +62,35 @@ dry run (`cmd.powerHarvest(room, { check: true })`):
 
 Cancelling a `powerHarvest` rules out that bank, not the room: directives need the bank's id, since
 a new bank can appear in the same room later. Cancelling a `highwayScout` turns power off for the
-base.
+base, until the cancelled directive is deleted after 50,000 ticks.
 
 ## Highway scouting
 
+Built: [highways/highways.ts](../src/highways/highways.ts) (pure), `surveyHighways` in
+[base/survey.ts](../src/base/survey.ts) and
+[tasks/highway_scout_task.ts](../src/tasks/highway_scout_task.ts). `cmd.highways()` lists the rooms
+in reach and their banks. `cmd.highwayScout(base)` starts it by hand at any RCL.
+
 ### Finding banks
 
-- The **observer** looks at one highway room a tick, going round those within reach. Vision
-  arrives the next tick, and the usual intel recording picks it up.
-- Until the observer is built, a `[MOVE]` scout walks the same rooms.
+- The **observer** looks at the reachable highway room unseen for longest, one a tick, each at most
+  every 100 ticks. Vision arrives the next tick, and the usual intel recording picks it up.
+- Until the observer is built, a `[MOVE]` scout walks the same rooms, each at most every
+  1,000 ticks.
 - `RoomIntel.powerBanks`: id, position, power, hits, the tick it disappears and the open tiles next
   to it. Recorded for any visible room, so any passing creep reports banks. Without vision, a bank
   counts as gone after its last tick.
 
 ### Paths to the highway
 
-- One PathFinder search from the base to each nearby highway room, avoiding rooms owned by other
+- One PathFinder search (one a tick) from the base to each highway room within 7 exits, avoiding rooms owned by other
   players and source keeper rooms. Terrain needs no vision, so this works before scouting.
 - Saved in `BaseMemory`: for each highway room, its length in ticks and the **exit tile of each
-  room** on the way. Searched again if a room on the way becomes owned.
+  room** on the way. Every 1,500 ticks, rooms without a path and paths through a room that's now
+  owned are searched again.
 - Creeps `moveTo` the next exit tile, which caches the path. `MoveIntent.route` instead looks for
   an exit every tick, which costs too much CPU for a squad and can pick an exit that's walled off.
-- Rooms further than about 350 ticks are left out: creeps would spend too much of their life walking.
+- Rooms further than 350 ticks are left out: creeps would spend too much of their life walking.
 
 ## The squad
 
@@ -143,7 +150,7 @@ by directive.
 1. **Resources in snapshots and new intents.** No behavior change. ✅
 2. **Processing**: the operator and the throttle. The power spawn is already off `NOT_YET_BUILT`, so
    every RCL 8 base spends 100,000 energy building one.
-3. **Highway scouting**: paths, bank intel, the observer. Watch real banks before spending on them.
+3. **Highway scouting**: paths, bank intel, the observer. Watch real banks before spending on them. ✅
 4. **Harvesting** from the console: `cmd.powerHarvest(room)`.
 5. **Automation**: automatic `powerHarvest` directives, journal events, a `power` HUD panel.
 6. Later: power creeps, boosts, fighting for contested banks.

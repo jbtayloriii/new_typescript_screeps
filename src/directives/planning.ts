@@ -5,6 +5,7 @@ import {
 } from "military/home_defense";
 import { hostileSafeModeEnd } from "military/safe_mode";
 import { ATTACK_INTEL_MAX_AGE, ATTACK_SCOUTING_REASON, attackPhase } from "military/attack_profile";
+import { RoomSnapshot } from "snapshot/types";
 import { WorldSnapshot } from "snapshot/world";
 import { chooseNewRemoteRooms, remoteBlocker } from "tasks/remote_selection";
 import { roomLinearDistance } from "utils/room_names";
@@ -101,6 +102,8 @@ export function autoDefendSize(room: { hostileCombatCreeps: number, invaderCores
  * 8. Safe mode: an active attack or remote defend directive whose target room is in another
  *    player's safe mode says so in its reason, with an alert when the hold starts and ends. The
  *    squad itself holds back (see `military/squad_task.ts`).
+ * 9. Highway scouting: an RCL 8 base with a power spawn or an observer gets a highwayScout directive
+ *    for itself (see `tasks/highway_scout_task.ts`).
  */
 export function planDirectives(input: DirectivePlanInput): DirectiveChanges {
     const { world, intel } = input;
@@ -304,7 +307,23 @@ export function planDirectives(input: DirectivePlanInput): DirectiveChanges {
         }
     }
 
+    // 9. Highway scouting. Cancelling the directive keeps it off, as for the other automatic ones.
+    for (const base of input.bases) {
+        const room = world.getRoom(base.roomName);
+        const known = input.directives.some(d => d.type === 'highwayScout' && d.targetRoom === base.roomName
+            && !ending.has(d.id) && d.status !== 'done');
+        if (room && canScoutHighways(room) && !known) {
+            create.push({ type: 'highwayScout', targetRoom: base.roomName, source: 'auto', baseRoomName: base.roomName });
+        }
+    }
+
     return { create, update, end, intents, handoffs, alerts };
+}
+
+/** True for a base that scouts highways by itself: RCL 8, with a power spawn or an observer. */
+export function canScoutHighways(room: RoomSnapshot): boolean {
+    return (room.controller?.level ?? 0) >= 8
+        && getMyStructures(room, STRUCTURE_POWER_SPAWN).length + getMyStructures(room, STRUCTURE_OBSERVER).length > 0;
 }
 
 /**
@@ -334,6 +353,14 @@ function finishedReason(d: Directive, input: DirectivePlanInput): string | null 
     switch (d.type) {
         case 'scout':
             return room && room.lastSeen >= d.createdAt ? 'scouted' : null;
+        case 'highwayScout': {
+            if (!input.bases.some(b => b.roomName === d.targetRoom)) {
+                return 'base lost';
+            }
+            // Ones made by hand run at any RCL, with a scout creep.
+            const home = world.getRoom(d.targetRoom);
+            return d.source === 'auto' && home && !canScoutHighways(home) ? 'no longer RCL 8 with a power spawn or observer' : null;
+        }
         case 'remoteMine': {
             if (input.bases.some(b => b.roomName === d.targetRoom)) {
                 return 'room is now a base';

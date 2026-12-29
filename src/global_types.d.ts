@@ -89,6 +89,9 @@ declare global {
 
     // Planned road route to each remote room, filled in by base/survey.ts (see tasks/remote_roads.ts)
     remoteRoutes?: { [targetRoom: string]: RemoteRoute };
+
+    // The highway rooms the base can reach, while it scouts them. Filled in by base/survey.ts
+    highways?: HighwaySurvey;
   }
 
   interface CreepMemory {
@@ -130,6 +133,23 @@ declare global {
     unit?: string;
     /** Campaign creeps: the spawn slot it was spawned for (see `SpawnSlot`). */
     slot?: string;
+  }
+
+  /** See highways/highways.ts. */
+  interface HighwaySurvey {
+    /** Tick the reachable rooms were last worked out. */
+    plannedAt: number;
+    /** Rooms still to search a path to (one a tick). */
+    queue: RoomName[];
+    /** Rooms within reach. */
+    paths: { [highwayRoom: string]: HighwayPath };
+  }
+
+  interface HighwayPath {
+    /** Ticks to walk there from the spawn, for a creep that keeps full speed on plains. */
+    ticks: number;
+    /** The tile to leave each room by, from the base to the room before the highway room. */
+    exits: { x: number; y: number; roomName: RoomName }[];
   }
 
   /** A road route, compactly: per room, tile indexes (y * 50 + x). */

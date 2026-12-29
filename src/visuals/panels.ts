@@ -64,7 +64,7 @@ function creepSummary(task: TaskReport): string {
 }
 
 export function tasksPanel(report: BaseReport): Panel {
-    const order: TaskReport['type'][] = ['mine', 'haul', 'fill', 'upgrade', 'build', 'repair', 'scout', 'remoteMine', 'claim', 'loot', 'squad'];
+    const order: TaskReport['type'][] = ['mine', 'haul', 'fill', 'upgrade', 'build', 'repair', 'scout', 'remoteMine', 'claim', 'loot', 'squad', 'campaign', 'highwayScout'];
     const tasks = [...report.tasks].sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type));
     const rows: Row[] = tasks.map(task => {
         const minTtl = Math.min(...task.creeps.map(c => c.ticksToLive ?? Infinity));

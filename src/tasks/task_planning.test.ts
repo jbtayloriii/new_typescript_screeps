@@ -120,6 +120,14 @@ describe('planTasks', () => {
         ]);
     });
 
+    test('a highway scouting directive gets its task, dropped when the directive ends', () => {
+        const d: Directive = { id: 'd6', type: 'highwayScout', targetRoom: 'W1N1', source: 'auto', status: 'active', createdAt: 1, baseRoomName: 'W1N1' };
+        expect(planTasks(input(aRoom().withRcl(1), [], { directives: [d] })).create)
+            .toContainEqual({ type: 'highwayScout', targetRoom: 'W1N1', directiveId: 'd6' });
+        const stale: TaskMemory = { name: 'hs', roomName: 'W1N1', type: 'highwayScout', targetRoom: 'W1N1', directiveId: 'gone' };
+        expect(planTasks(input(aRoom().withRcl(1), [stale])).remove).toContain('hs');
+    });
+
     test('military directives get a squad task with their mission', () => {
         const attack: Directive = { id: 'd5', type: 'attack', targetRoom: 'W3N3', source: 'manual', status: 'active', createdAt: 1, baseRoomName: 'W1N1' };
         expect(planTasks(input(aRoom().withRcl(1), [], { directives: [attack] })).create)

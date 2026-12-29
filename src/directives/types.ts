@@ -8,7 +8,7 @@ import type { ClaimEvaluation } from "./spawn_position";
  * Saved in `Memory.directives[id]`.
  */
 
-export type DirectiveType = 'remoteMine' | 'scout' | 'claim' | 'loot' | 'attack' | 'defend' | 'escort';
+export type DirectiveType = 'remoteMine' | 'scout' | 'claim' | 'loot' | 'attack' | 'defend' | 'escort' | 'highwayScout';
 
 /** Directive types run by a combat squad (see `military/`). */
 export type MilitaryDirectiveType = 'attack' | 'defend' | 'escort';

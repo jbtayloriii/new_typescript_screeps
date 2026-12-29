@@ -196,3 +196,23 @@ describe('attack intel in cmd.list', () => {
         ]);
     });
 });
+
+describe('highway commands', () => {
+    test('highwayScout needs a base, and highways lists rooms and banks', () => {
+        const { memory, cmd } = setup();
+        expect(cmd.highwayScout('W5N5')).toBe('Not a base: W5N5');
+        expect(cmd.highways('W5N5')).toBe('Not a base: W5N5');
+        expect(cmd.highways()).toContain('W1N1: not scouting highways');
+        expect(cmd.highwayScout('W1N1')).toBe('Created d0 highwayScout W1N1 [active] from W1N1 (manual)');
+
+        memory.bases_v3['W1N1'].highways = { plannedAt: 1, queue: ['W1N0'], paths: { W0N2: { ticks: 120, exits: [] }, W0N1: { ticks: 60, exits: [] } } };
+        memory.intel = { W0N1: { lastSeen: 80, sources: [], keeperLairs: 0, hostileCombatCreeps: 0, powerBanks: [
+            { id: 'b' as Id<Structure>, x: 20, y: 21, power: 3200, hits: 2000000, decaysAt: 4100, openSpots: 3 },
+        ] } };
+        expect(cmd.highways()).toBe([
+            'W1N1: 2 highway rooms in reach, 1 still to search',
+            '  W0N1 · 60 ticks away · seen 20 ago · bank at 20,21: 3200 power, 2M hits, 4000 ticks left, 3 open tiles',
+            '  W0N2 · 120 ticks away · not seen yet',
+        ].join('\n'));
+    });
+});

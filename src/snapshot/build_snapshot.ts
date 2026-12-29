@@ -34,7 +34,7 @@ export function buildRoomSnapshot(room: Room, tick: number = Game.time): RoomSna
         // The controller is a structure, but is exposed separately as `controller`.
         structures: room.find(FIND_STRUCTURES)
             .filter(s => s.structureType !== STRUCTURE_CONTROLLER)
-            .map(toStructureSnapshot),
+            .map(s => toStructureSnapshot(s, room)),
         constructionSites: room.find(FIND_MY_CONSTRUCTION_SITES).map(toConstructionSiteSnapshot),
         ruins: room.find(FIND_RUINS).map(toRuinSnapshot),
         tombstones: room.find(FIND_TOMBSTONES).map(toTombstoneSnapshot),
@@ -108,7 +108,7 @@ export function countOpenSpots(pos: { x: number, y: number }, isWall: (x: number
     return open;
 }
 
-function toStructureSnapshot(structure: AnyStructure): StructureSnapshot {
+function toStructureSnapshot(structure: AnyStructure, room: Room): StructureSnapshot {
     const snapshot: { -readonly [K in keyof StructureSnapshot]: StructureSnapshot[K] } = {
         id: structure.id,
         structureType: structure.structureType,
@@ -122,7 +122,12 @@ function toStructureSnapshot(structure: AnyStructure): StructureSnapshot {
         Object.assign(snapshot, otherResources(structure.store as StoreDefinition));
     }
     if (structure.structureType === STRUCTURE_POWER_BANK) {
-        snapshot.powerBank = { power: structure.power, ticksToDecay: structure.ticksToDecay };
+        const terrain = room.getTerrain();
+        snapshot.powerBank = {
+            power: structure.power,
+            ticksToDecay: structure.ticksToDecay,
+            openSpots: countOpenSpots(structure.pos, (x, y) => terrain.get(x, y) === TERRAIN_MASK_WALL),
+        };
     }
     if (structure.structureType === STRUCTURE_LINK) {
         snapshot.cooldown = structure.cooldown;

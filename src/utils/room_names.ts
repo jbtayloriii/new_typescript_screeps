@@ -17,6 +17,26 @@ export function roomCoords(name: RoomName): { x: number, y: number } | null {
     };
 }
 
+/** The numbers in a room's name: W10S14 → [10, 14]. Unlike `roomCoords`, not shifted for W and N. */
+function nameNumbers(name: RoomName): [number, number] | null {
+    const match = ROOM_NAME.exec(name);
+    return match ? [Number(match[2]), Number(match[4])] : null;
+}
+
+/**
+ * True for highway rooms: the ones between sectors, with a multiple of 10 in their name. They have
+ * no controller, and power banks only appear in them.
+ */
+export function isHighwayRoom(name: RoomName): boolean {
+    return nameNumbers(name)?.some(n => n % 10 === 0) ?? false;
+}
+
+/** True for the 8 source keeper rooms around each sector's center (the center itself has no keepers). */
+export function isKeeperRoom(name: RoomName): boolean {
+    const numbers = nameNumbers(name)?.map(n => n % 10);
+    return numbers !== undefined && numbers.every(n => n >= 4 && n <= 6) && !numbers.every(n => n === 5);
+}
+
 /**
  * Rooms between two rooms in a straight line (like `Game.map.getRoomLinearDistance`, without
  * world wrap-around). Infinity for invalid names.

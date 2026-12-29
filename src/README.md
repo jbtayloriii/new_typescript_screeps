@@ -56,6 +56,7 @@ The empire is split into these pieces:
   | `build` (while there are sites) | 1–3, by remaining work | gather energy, build the most important site (build priority order), closest among equals; done when none are left |
   | `repair` | 1 | repair critical structures, then damaged ones, then the weakest wall/rampart below its RCL target (only walls in the base layout); else upgrade |
   | `scout` (routine, from RCL 2) | one `[MOVE]`, only while a nearby room's intel is stale | visit rooms within 2 exits whose intel is missing or old, closest first |
+  | `highwayScout` (per highwayScout directive) | one `[MOVE]` scout, only without an observer | see the highway rooms in reach regularly, to find power banks; see "Highway scouting" below |
   | `scout` (per scout directive) | one `[MOVE]` | go to the directive's room until it's been seen |
   | `remoteMine` (one per remote mine directive) | a miner per source, haulers, and (from 1300 capacity) a reserver | mine the remote room's sources and haul the energy home; see "Remote mining" below |
   | `claim` (one per claim directive) | a claimer, then 2 pioneers | claim the controller (clearing someone else's reservation first), then build the first spawn |
@@ -129,6 +130,14 @@ The empire is split into these pieces:
   safe mode) while hostiles that can damage structures are in the room. Activations are logged
   to `Memory.log` with the reason.
 
+- **Highway scouting** ([highways/highways.ts](highways/highways.ts), design in
+  [docs/POWER.md](../docs/POWER.md)): an RCL 8 base with a power spawn or an observer watches the
+  highway rooms (the ones between sectors) it can walk to within 350 ticks. The base survey searches
+  one path a tick, avoiding other players' and source keeper rooms, and saves its length and the
+  exit tile of each room in `BaseMemory.highways`. The task points the observer at the room unseen
+  for longest (each at most every 100 ticks), or sends a scout along the paths until there is one.
+  Power banks seen in any room are kept in its intel. `cmd.highways()` shows the rooms and banks.
+
 - **Event journal** ([journal/](journal/)): major events (attack, defend, escort and claim
   directives starting and ending, claim phases, squads moving out, retreating and arriving,
   safe modes, structures lost while defending a base) are kept in memory segment 90, so scripts
@@ -148,7 +157,7 @@ The empire is split into these pieces:
   - **Console**: `cmd.remoteMine(room)`, `cmd.scout(room)`, `cmd.claim(room, { x, y, force })`,
     `cmd.evaluate(room, { x, y })` (a claim dry run),
     `cmd.attack(room, { size })`, `cmd.defend(room, { size })`, `cmd.escort(id, { size })`,
-    `cmd.list()`, `cmd.cancel(id)` and `cmd.help()` ([directives/commands.ts](directives/commands.ts)).
+    `cmd.highwayScout(base)`, `cmd.highways()`, `cmd.list()`, `cmd.cancel(id)` and `cmd.help()` ([directives/commands.ts](directives/commands.ts)).
     Each room command takes an optional `{ base }`; otherwise the closest suitable base takes it.
   - **Flags**: yellow = remote mine, white = scout, purple = claim (the first spawn goes on the
     flag). Removing the flag cancels the directive, and the flag is removed when it's done.
@@ -418,14 +427,14 @@ in Memory must survive `JSON.stringify` (no `Map`, `Set` or class instances).
   run once each, in order, on global reset. Never edit one that has been deployed.
 - `bases_v3[roomName]`: base layout (`baseLayout`, `layoutVersion`, `layoutWarnings`,
   `controllerContainer`) and construction planning state, plus survey results
-  (`sourceDistances`, `remoteDistances`, `remoteRoutes`).
+  (`sourceDistances`, `remoteDistances`, `remoteRoutes`, `highways`).
 - `tasks[baseRoomName]`: the saved state of each of the base's tasks.
 - `nextTaskId`: counter for unique task names.
 - `creeps[name]`: `taskName` (its task), `baseRoomName` (its base), and task state: `state`
   (gathering/working), `targetId` (what it's currently working on), `role` (miner/hauler, for
   remote mining), `targetRoom` (for scouts) and `arrived` (squad members that reached the target room).
 - `intel[roomName]`: what we know about rooms we've seen (see [intel/types.ts](intel/types.ts)),
-  including Invader cores, hostile structures and who owns the hostile creeps.
+  including Invader cores, hostile structures, power banks and who owns the hostile creeps.
 - `visuals[roomName]`: rooms with the HUD on: `{ panels, until }`.
 - `directives[id]`, `nextDirectiveId`: empire-level goals (see [directives/types.ts](directives/types.ts)).
   Done directives are deleted after 5000 ticks, cancelled ones after 50000.

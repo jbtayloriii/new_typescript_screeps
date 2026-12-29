@@ -25,6 +25,19 @@ export interface DefenseIntel {
     readonly storedEnergy: number;
 }
 
+/** A power bank as last seen (see docs/POWER.md). */
+export interface PowerBankIntel {
+    readonly id: Id<Structure>;
+    readonly x: number;
+    readonly y: number;
+    readonly power: number;
+    readonly hits: number;
+    /** Tick it disappears. */
+    readonly decaysAt: number;
+    /** Walkable tiles next to it: how many creeps can attack it at once. */
+    readonly openSpots: number;
+}
+
 /**
  * What we know about a room, saved in `Memory.intel[roomName]` so decisions can use it without
  * vision. Kept small and JSON-safe; written by `recordIntel` whenever the room is visible.
@@ -64,6 +77,8 @@ export interface RoomIntel {
     readonly hostilesLastSeen?: number;
     /** Another player's room: its defenses (see `DefenseIntel`). */
     readonly defense?: DefenseIntel;
+    /** Highway rooms: the power banks there at `lastSeen`. Missing if there were none. */
+    readonly powerBanks?: readonly PowerBankIntel[];
 }
 
 export type IntelMap = { readonly [roomName: string]: RoomIntel };

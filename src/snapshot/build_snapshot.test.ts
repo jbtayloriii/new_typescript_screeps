@@ -159,12 +159,12 @@ describe('buildRoomSnapshot', () => {
 
     test('maps power banks', () => {
         const bank = mockStructure(STRUCTURE_POWER_BANK, {
-            id: 'bank' as Id<StructurePowerBank>, pos: pos(20, 20), hits: 1500000, hitsMax: 2000000, my: false, power: 3200, ticksToDecay: 4100,
+            id: 'bank' as Id<StructurePowerBank>, pos: pos(5, 20), hits: 1500000, hitsMax: 2000000, my: false, power: 3200, ticksToDecay: 4100,
         });
         const snapshot = buildRoomSnapshot(mockRoom({ [FIND_STRUCTURES]: [bank] }), 1);
         expect(snapshot.structures).toEqual([{
-            id: 'bank', structureType: STRUCTURE_POWER_BANK, pos: pos(20, 20), hits: 1500000, hitsMax: 2000000, owner: 'other',
-            powerBank: { power: 3200, ticksToDecay: 4100 },
+            id: 'bank', structureType: STRUCTURE_POWER_BANK, pos: pos(5, 20), hits: 1500000, hitsMax: 2000000, owner: 'other',
+            powerBank: { power: 3200, ticksToDecay: 4100, openSpots: 5 },
         }]);
     });
 

@@ -4,6 +4,7 @@ import { squadTask } from "military/squad_task";
 import { campaignTask } from "campaigns/campaign_task";
 import { fillTask } from "./fill_task";
 import { haulTask } from "./haul_task";
+import { highwayScoutTask } from "./highway_scout_task";
 import { lootTask } from "./loot_task";
 import { mineTask } from "./mine_task";
 import { remoteMineTask } from "./remote_mine_task";
@@ -28,6 +29,7 @@ const TASK_DEFINITIONS: TaskDefinitions = {
     loot: lootTask,
     squad: squadTask,
     campaign: campaignTask,
+    highwayScout: highwayScoutTask,
 };
 
 /** Returns the definition for a task, or undefined for an unknown type (e.g. from old Memory). */

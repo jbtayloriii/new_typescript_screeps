@@ -29,6 +29,18 @@ describe('recordIntel', () => {
         });
     });
 
+    test('records power banks, and forgets them once the room is seen without them', () => {
+        const room = aRoom('W10N1').withTick(500).withStructure(STRUCTURE_POWER_BANK, 20, 21, {
+            owner: 'other', hits: 2000000, powerBank: { power: 3200, ticksToDecay: 4100, openSpots: 3 },
+        }).build();
+        const intel = recordIntel(room, undefined);
+        expect(intel.powerBanks).toEqual([
+            { id: room.structures[0].id, x: 20, y: 21, power: 3200, hits: 2000000, decaysAt: 4600, openSpots: 3 },
+        ]);
+        expect(intel.hostileStructures).toBe(0);
+        expect(recordIntel(aRoom('W10N1').withTick(600).build(), intel)).not.toHaveProperty('powerBanks');
+    });
+
     test('records towers that can fire, and the energy a looter could take', () => {
         const room = aRoom('W1N2')
             .withTower(10, 10, { owner: 'other', energy: 500 })

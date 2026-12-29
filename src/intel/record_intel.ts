@@ -85,6 +85,10 @@ export function recordIntel(room: RoomSnapshot, previous: RoomIntel | undefined)
     const combat = room.hostileCreeps.filter(h => isCombatHostile(h, room));
     const controller = room.controller;
     const defense = recordDefense(room, combat, previous);
+    const powerBanks = room.structures.flatMap(s => s.powerBank ? [{
+        id: s.id, x: s.pos.x, y: s.pos.y, hits: s.hits,
+        power: s.powerBank.power, decaysAt: room.tick + s.powerBank.ticksToDecay, openSpots: s.powerBank.openSpots,
+    }] : []);
     return {
         lastSeen: room.tick,
         sources: room.sources.map(s => ({ id: s.id, x: s.pos.x, y: s.pos.y })),
@@ -111,5 +115,6 @@ export function recordIntel(room: RoomSnapshot, previous: RoomIntel | undefined)
         hostileCombatCreeps: combat.length,
         hostilesLastSeen: combat.length > 0 ? room.tick : previous?.hostilesLastSeen,
         ...(defense ? { defense } : {}),
+        ...(powerBanks.length > 0 ? { powerBanks } : {}),
     };
 }

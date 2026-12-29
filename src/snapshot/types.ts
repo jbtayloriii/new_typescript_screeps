@@ -42,8 +42,8 @@ export interface StructureSnapshot {
     readonly store?: EnergyStore;
     /** Present for structures holding anything besides energy (e.g. power in storage or a power spawn). */
     readonly resources?: OtherResources;
-    /** Present for power banks: the power inside, and ticks until the bank disappears. */
-    readonly powerBank?: { readonly power: number; readonly ticksToDecay: number };
+    /** Present for power banks: the power inside, ticks until the bank disappears, and the walkable tiles next to it. */
+    readonly powerBank?: { readonly power: number; readonly ticksToDecay: number; readonly openSpots: number };
     /** Present for links: ticks until the link can send again. */
     readonly cooldown?: number;
     /** Present for spawns. */

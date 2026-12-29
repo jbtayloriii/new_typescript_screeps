@@ -370,7 +370,7 @@ Break power banks in highway rooms and process the power, as the prerequisite fo
 Design in [POWER.md](POWER.md).
 - [x] Resources besides energy and power banks in snapshots; `processPower` and `observeRoom` intents.
 - [ ] Processing: an operator that loads the power spawn from spare energy.
-- [ ] Highway scouting: paths to highway rooms, bank intel, the observer.
+- [x] Highway scouting: paths to highway rooms, bank intel, the observer. `cmd.highways()` lists the banks.
 - [ ] Harvesting from `cmd.powerHarvest(room)`: attacker and healer pairs, then haulers.
 - [ ] Automatic harvests, journal events and a `power` HUD panel.
 

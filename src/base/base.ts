@@ -6,7 +6,7 @@ import { MyCreepSnapshot } from "snapshot/types";
 import { WorldSnapshot } from "snapshot/world";
 import { TaskStore } from "tasks/task_store";
 import { decideBaseIntents, reconcileTasks } from "./base_tick";
-import { RemoteToSurvey, surveyBase } from "./survey";
+import { RemoteToSurvey, surveyBase, surveyHighways } from "./survey";
 import { activePanels } from "visuals/settings";
 import { buildPanels } from "visuals/panels";
 import { layoutHud } from "visuals/layout";
@@ -75,6 +75,8 @@ export class Base {
     }
     replanIfOutdated(room, baseMemory, world.tick, Game.cpu.bucket);
     surveyBase(room, baseMemory, this.remotesToSurvey());
+    surveyHighways(this.roomName, baseMemory, world, Memory.intel,
+      Object.values(Memory.directives).some(d => d.type === 'highwayScout' && d.status === 'active' && d.baseRoomName === this.roomName));
 
     const shared = { world, home, baseMemory, creeps, intel: Memory.intel, directives: Memory.directives, campaigns: Memory.campaigns };
 
