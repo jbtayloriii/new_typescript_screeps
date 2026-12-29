@@ -1,13 +1,29 @@
 import { BodyPattern } from "tasks/types";
 
+/**
+ * Military bodies, front to back (ATTACKS.md Phase 2). Damage destroys parts from the front, so
+ * TOUGH soaks the first hits, the working parts go next, then MOVE, so a creep that can't fight
+ * can still walk out, and HEAL last, so healers heal until they're nearly dead.
+ */
+export const MILITARY_PART_ORDER: readonly BodyPartConstant[] = [TOUGH, WORK, ATTACK, RANGED_ATTACK, CARRY, CLAIM, MOVE, HEAL];
+
+/** The parts sorted by `order` (stable; unlisted parts go after the listed ones). */
+export function orderParts(parts: readonly BodyPartConstant[], order: readonly BodyPartConstant[]): BodyPartConstant[] {
+    const rank = (p: BodyPartConstant) => {
+        const i = order.indexOf(p);
+        return i === -1 ? order.length : i;
+    };
+    return [...parts].sort((a, b) => rank(a) - rank(b));
+}
+
 export function bodyCost(body: readonly BodyPartConstant[]): number {
     return body.reduce((cost, part) => cost + BODYPART_COST[part], 0);
 }
 
 /**
  * Builds a body: the base parts once, then the pattern repeated as many times as `energy`
- * allows, up to its max repeats and the 50-part limit. Returns null if the base isn't
- * affordable, or (without a base) not even one repeat is.
+ * allows, up to its max repeats and the 50-part limit, sorted by the pattern's `order` if it has
+ * one. Returns null if the base isn't affordable, or (without a base) not even one repeat is.
  */
 export function buildBody(body: BodyPattern, energy: number): BodyPartConstant[] | null {
     const base = body.base ?? [];
@@ -29,7 +45,7 @@ export function buildBody(body: BodyPattern, energy: number): BodyPartConstant[]
     for (let i = 0; i < repeats; i++) {
         parts.push(...body.pattern);
     }
-    return parts;
+    return body.order ? orderParts(parts, body.order) : parts;
 }
 
 /** The smallest body a pattern allows: the base, or one repeat if there's no base. */

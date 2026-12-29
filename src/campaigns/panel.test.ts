@@ -5,7 +5,7 @@ import { runCheck } from './plan';
 import { fromTemplate } from './templates';
 import { Campaign } from './types';
 import { aCampaign, deployedAt } from 'testing/builders/campaign';
-import { formatDeployment, formatSpawns } from './format';
+import { formatAssault, formatDeployment, formatSpawns } from './format';
 
 function campaign(overrides: Partial<Campaign> = {}): Campaign {
     const { plan, units } = fromTemplate('drain', undefined, 0);
@@ -90,5 +90,15 @@ describe('formatSpawns', () => {
     test("during the safe mode wait, the interrupted node's", () => {
         const c = deployedAt(aCampaign(), { id: '(safe mode)' }, 100, { interrupted: { id: 'attack', startedAt: 90, spawns: slots } });
         expect(formatSpawns(c, 300)).toBe('spawning: ready ~t400 · W1N1 healer now, melee now · W2N1 melee now');
+    });
+});
+
+describe('formatAssault', () => {
+    test('retreats with the reason, pulled back members while engaged; nothing for other kinds', () => {
+        expect(formatAssault('attack', { mode: 'retreat', retreats: 2, stalls: 1, why: 'm1 at 25% with no healer in reach' }))
+            .toBe('retreating to heal (2 so far, 1 without progress): m1 at 25% with no healer in reach');
+        expect(formatAssault('dismantle', { mode: 'engage', retreats: 0, stalls: 0, pulled: 'h1,m1' })).toBe('engaged · pulled back to heal: h1, m1');
+        expect(formatAssault('attack', { mode: 'engage', retreats: 0, stalls: 0 })).toBeUndefined();
+        expect(formatAssault('starve', { mode: 'retreat', retreats: 1, stalls: 0 })).toBeUndefined();
     });
 });

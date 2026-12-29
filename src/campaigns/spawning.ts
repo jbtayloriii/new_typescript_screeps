@@ -1,13 +1,13 @@
 import { IntelMap } from "intel/types";
 import { MyCreepSnapshot } from "snapshot/types";
 import { WorldSnapshot } from "snapshot/world";
-import { bodyCost, buildBody } from "spawning/body";
+import { bodyCost } from "spawning/body";
 import { BodyPattern } from "tasks/types";
 import { shortNumber } from "utils/string_utils";
 import { Campaign, PlanNode, SpawnAllocation, SpawnSlot, UNIT_ROLES, UnitRole } from "./types";
 import { meetingPointOf } from "./target";
 import { drainSurvival } from "./kinds/starve";
-import { missingRoles, unitBody, unitCreeps } from "./units";
+import { missingRoles, unitCreeps, unitParts } from "./units";
 
 /** `bases: 'auto'`: helpers must reach the meeting point within this many ticks. */
 export const MAX_HELPER_TRAVEL = 300;
@@ -49,7 +49,7 @@ export interface SpawnNeed {
 
 /** The body a role's creeps get in this deployment, built for `energy`, or null if it can't be. */
 export function fixedBody(role: UnitRole, tough: boolean | undefined, energy: number): BodyPartConstant[] | null {
-    return buildBody(unitBody(role, tough), energy);
+    return unitParts(role, tough, energy);
 }
 
 /** A spawn request body that is exactly these parts, whatever the base could afford. */

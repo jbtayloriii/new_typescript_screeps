@@ -14,7 +14,7 @@ import { scoutIntents, scoutsOf } from "./kinds/scout";
 import { needsScout } from "./target";
 import { Campaign, NodeRun, PlanNode, SAFE_MODE_NODE, SpawnSlot } from "./types";
 import { exactBody, fixedBody } from "./spawning";
-import { nodeCreeps, unitBody } from "./units";
+import { nodeCreeps } from "./units";
 
 /**
  * Creeps left from a deployment count towards the next one if they have this long to live when
@@ -76,11 +76,15 @@ export const campaignTask: TaskDefinition<CampaignTaskMemory> = {
             .filter(slot => slot.base === ctx.home.name && slot.startAt <= ctx.world.tick && !started.has(slot.id));
         due.forEach((slot, i) => {
             const spec = c.units[slot.unit];
-            const body = c.deployment?.bodyEnergy !== undefined ? fixedBody(slot.role, spec?.tough, c.deployment.bodyEnergy) : null;
+            // Deployments from before bodies were fixed have no bodyEnergy: this base's capacity.
+            const body = fixedBody(slot.role, spec?.tough, c.deployment?.bodyEnergy ?? ctx.home.energyCapacityAvailable);
+            if (!body) {
+                return;
+            }
             requests.push({
                 taskName: task.name,
                 priority: FORMING_SQUAD_PRIORITY - i,
-                body: body ? exactBody(body) : unitBody(slot.role, spec?.tough),
+                body: exactBody(body),
                 memory: { role: slot.role, campaign: c.id, unit: slot.unit, slot: slot.id },
             });
         });

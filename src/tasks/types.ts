@@ -133,6 +133,12 @@ export interface BodyPattern {
     readonly base?: readonly BodyPartConstant[];
     readonly pattern: readonly BodyPartConstant[];
     readonly maxRepeats: number;
+    /**
+     * Part order of the built body: parts sort by their index here (unlisted parts keep their
+     * place, after the listed ones). Damage destroys parts from the front, so military bodies use
+     * MILITARY_PART_ORDER. Without it, the base then the repeats as they are.
+     */
+    readonly order?: readonly BodyPartConstant[];
 }
 
 export interface SpawnRequest {

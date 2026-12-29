@@ -1,6 +1,7 @@
 import { edgesOf, isCheckCurrent, planHash, SAFE_MODE_WAIT, spawnPoints } from "./plan";
 import { shortNumber } from "utils/string_utils";
 import { BREACH_POWER } from "./breach";
+import type { AttackState } from "./kinds/attack";
 import { meetingPointOf, needsScout, objectivesLeft } from "./target";
 import { Campaign, CampaignGoal, DeploymentRecord, PlanNode, READY, SAFE_MODE_NODE, SpawnAllocation, UnitRole, UnitSpec } from "./types";
 
@@ -34,6 +35,23 @@ export function formatStatus(c: Campaign): string {
     return c.status === 'ready' && !isCheckCurrent(c) ? 'ready, check out of date' : c.status;
 }
 
+/**
+ * An `attack` or `dismantle` node's fighting: "retreating (2 so far, 1 without progress): h1 at
+ * 25% with no healer in reach" or "engaged · pulled back to heal: m1, m2". Undefined for other
+ * kinds, and before the first retreat or pullback.
+ */
+export function formatAssault(kind: string | undefined, state: AttackState | undefined): string | undefined {
+    if ((kind !== 'attack' && kind !== 'dismantle') || !state) {
+        return undefined;
+    }
+    const retreats = state.retreats > 0 ? ` (${state.retreats} so far, ${state.stalls} without progress)` : '';
+    if (state.mode === 'retreat') {
+        return `retreating to heal${retreats}${state.why ? `: ${state.why}` : ''}`;
+    }
+    const pulled = state.pulled ? ` · pulled back to heal: ${state.pulled.split(',').join(', ')}` : '';
+    return pulled || retreats ? `engaged${retreats ? `, retreats${retreats}` : ''}${pulled}` : undefined;
+}
+
 /** The running node's name: the safe mode wait has no node of its own. */
 function runningName(id: string): string {
     return id === SAFE_MODE_NODE ? 'waiting out safe mode' : id;
@@ -59,6 +77,10 @@ export function formatDeployment(c: Campaign, tick: number): string[] {
     if (kind === 'starve' && drain?.start !== undefined) {
         const resting = drain.resting ? ` · healing outside: ${drain.resting.split(',').join(', ')}` : '';
         lines.push(`towers ${shortNumber(drain.start)} → ${shortNumber(drain.last ?? drain.start)} energy (lowest ${shortNumber(drain.best ?? drain.start)})${resting}`);
+    }
+    const assault = formatAssault(kind, run.state as AttackState | undefined);
+    if (assault) {
+        lines.push(assault);
     }
     const spawning = formatSpawns(c, tick);
     if (spawning) {

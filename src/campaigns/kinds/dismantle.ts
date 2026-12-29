@@ -1,11 +1,10 @@
-import { Intent } from "intents/types";
 import { chooseTarget, CombatTarget, STRUCTURE_TIERS } from "military/combat";
 import { getRange } from "snapshot/queries";
 import { MyCreepSnapshot, Pos, RoomSnapshot, StructureSnapshot } from "snapshot/types";
 import { objectivesFor } from "../target";
 import { Campaign, UnitRole } from "../types";
 import { roleOf } from "../units";
-import { advanceAssault, assaultState, focus, moveOut } from "./attack";
+import { advanceAssault, assaultState, focus, moveOut, pullback } from "./attack";
 import { act, holdAt } from "./moves";
 import { meetingPos, StepRuntime } from "./runtime";
 
@@ -71,11 +70,11 @@ function threatToDismantlers(guard: MyCreepSnapshot, room: RoomSnapshot, dismant
  * `dismantle`: dismantlers work through the breach, then the objectives by effective hits. The
  * guard (melee and ranged) stays by them and takes hostile creeps that come within GUARD_RANGE
  * of a dismantler, otherwise helps on the same structure; healers follow the lead dismantler and
- * heal. They move out together and retreat to heal like `attack`.
+ * heal. They move out together, pull hurt members back and retreat to heal like `attack`.
  *
  * `success` once a visible target has no objectives left. `failed` when its dismantlers are all
- * gone (if its units have any), its units are gone, or after MAX_STALLED_RETREATS retreats
- * without progress.
+ * gone (if its units have any), its units are gone, after MAX_STALLED_RETREATS retreats
+ * without progress, or when they're too old to go back in after a retreat.
  */
 export const dismantleStep: StepRuntime = {
     advance(node, run, c, ctx) {
@@ -86,23 +85,24 @@ export const dismantleStep: StepRuntime = {
 
     decide(_node, run, c, creeps, ctx) {
         const members = creeps.filter(m => !m.spawning);
-        if (!run.formed || assaultState(run).mode === 'retreat') {
+        const state = assaultState(run);
+        if (!run.formed || state.mode === 'retreat') {
             return holdAt(members, meetingPos(c), ctx.world);
         }
-        const leader = chooseDismantleLeader(members);
+        const { fighting, intents } = pullback(members, state, c);
+        const leader = chooseDismantleLeader(fighting);
         if (!leader) {
-            return [];
+            return intents;
         }
         const goal = focus(c);
-        const dismantlers = members.filter(m => roleOf(m) === 'dismantler');
+        const dismantlers = fighting.filter(m => roleOf(m) === 'dismantler');
         const leaderRoom = leader.pos.roomName === c.targetRoom ? ctx.world.getRoom(c.targetRoom) : undefined;
         // Everyone on the same structure, chosen from where the leader is.
         const shared = leaderRoom ? dismantleTarget(leader.pos, leaderRoom, c) : null;
-        const intents: Intent[] = [];
-        for (const m of members) {
+        for (const m of fighting) {
             const room = ctx.world.getRoom(m.pos.roomName);
             if (m.pos.roomName !== c.targetRoom || !room) {
-                intents.push(...moveOut(m, leader, members, goal, ctx));
+                intents.push(...moveOut(m, leader, fighting, goal, ctx));
                 continue;
             }
             const structure = shared ?? dismantleTarget(m.pos, room, c);

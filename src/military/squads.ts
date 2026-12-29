@@ -1,13 +1,15 @@
+import { MILITARY_PART_ORDER } from "spawning/body";
 import { BodyPattern } from "tasks/types";
 import { CombatRole } from "./combat";
 
 /** The jobs a squad is sent to do (one per military directive type). */
 export type Mission = 'attack' | 'defend' | 'escort';
 
+/** Ordered for combat (MILITARY_PART_ORDER): working parts in front of MOVE, HEAL last. */
 export const SQUAD_BODIES: Record<CombatRole, BodyPattern> = {
-    melee: { pattern: [ATTACK, MOVE], maxRepeats: 10 },
-    ranged: { pattern: [RANGED_ATTACK, MOVE], maxRepeats: 8 },
-    healer: { pattern: [HEAL, MOVE], maxRepeats: 6 },
+    melee: { pattern: [ATTACK, MOVE], maxRepeats: 10, order: MILITARY_PART_ORDER },
+    ranged: { pattern: [RANGED_ATTACK, MOVE], maxRepeats: 8, order: MILITARY_PART_ORDER },
+    healer: { pattern: [HEAL, MOVE], maxRepeats: 6, order: MILITARY_PART_ORDER },
 };
 
 /** Spawn priority by mission: defending a remote beats escorting, which beats attacking. */

@@ -221,9 +221,14 @@ The empire is split into these pieces:
   - **Steps** ([campaigns/kinds/](campaigns/kinds/)): `scout` ends at once with a target seen in
     the last 1500 ticks, else a scout goes; `group` gathers the units at the meeting point (all,
     or half once one has waited 500 ticks); `attack` moves out together, fights creeps within 3 tiles
-    first (ones further off may be behind the walls), then the breach in order, then the objectives (dismantlers only structures), retreats to the
-    meeting point below 40% health (with a healer) and goes back at 90%, fails when its units are
-    gone or after 3 retreats without progress; `dismantle` moves out and retreats the same way,
+    first (ones further off may be behind the walls), then the breach in order, then the objectives (dismantlers only structures).
+    With a healer alive, a member in the target room below 50% hits pulls back across the border
+    from the entrance (out of the towers' reach) until 90%, with a medic healer if none of the
+    pulled back can heal; the whole unit retreats to the meeting point below 40% of the hits it
+    went in with (lost members count as 0) or when a member below 30% has no healer within 3, and
+    goes back at 90% if its oldest creep can still walk in and fight 300 ticks. It fails when its
+    units are gone, after 3 retreats without progress, or when they're too old to go back in;
+    `dismantle` moves out, pulls back and retreats the same way,
     its dismantlers all on one structure: the breach, then objectives by tier and fewest effective
     hits (a rampart on one goes first), its guard taking creeps within 5 of them and otherwise
     hitting the same structure, its healers next to the lead dismantler; it also fails once its
@@ -234,7 +239,9 @@ The empire is split into these pieces:
     `wait` holds at the meeting point.
   - **Spawning** ([campaigns/spawning.ts](campaigns/spawning.ts), pure): until the running node
     is formed, its missing creeps get spawn slots: which base spawns each, and from when. Bodies
-    are fixed at the lead base's energy capacity when the deployment starts. Helpers (`bases:
+    are fixed at the lead base's energy capacity when the deployment starts, ordered TOUGH,
+    working parts, MOVE, HEAL (damage takes parts from the front); `tough` units get one TOUGH per
+    3 working parts (melee, dismantlers) or per 4 (ranged, healers), each with a MOVE. Helpers (`bases:
     'auto'`): bases within 300 ticks of the meeting point (50 a room, avoiding other players'
     rooms), not under attack, with 20k+ in storage and the capacity for a body; a hand-set list
     skips the distance and storage rules. `allocateSpawns` puts each creep, longest first, where
@@ -277,7 +284,9 @@ The empire is split into these pieces:
     healer (default size 2; automatic defense sizes to the threat, 2–4).
   - **Spawning**: members spawn at the mission's priority (attack 20, escort 45, defend 70) until
     the first one exists; the rest of a forming squad then spawns at 88, above builders,
-    repairers, upgraders and remotes but below miners and haulers.
+    repairers, upgraders and remotes but below miners and haulers. Bodies are ordered working
+    parts, then MOVE, then HEAL (`MILITARY_PART_ORDER`), so damage takes the working parts first
+    and a creep can still walk out.
   - **Scouting** ([military/attack_profile.ts](military/attack_profile.ts)): while an attack
     target's intel is missing or over 1500 ticks old, the directive is `scouting`: the squad
     sends a `[MOVE]` scout (which stays in the room) and spawns no members until the intel is

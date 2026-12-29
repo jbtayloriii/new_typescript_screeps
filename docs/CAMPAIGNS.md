@@ -3,8 +3,11 @@
 Status: steps 1–7 of "Suggested order" built (2026-12-09 to 2026-12-11): campaigns can be
 planned, checked against intel with a dry-run timeline, shown and deployed, spawning from
 several bases and ahead of the nodes that need them, with all six step kinds (`scout`, `group`,
-`attack`, `dismantle`, `starve`, `wait`), and `cmd.attack` is now an assault campaign. Step 8
-(ATTACKS.md phases 2, 4 and 5) comes as it's needed. The rest is design. A rethink of attacks: [ATTACKS.md](ATTACKS.md) Phase 1
+`attack`, `dismantle`, `starve`, `wait`), and `cmd.attack` is now an assault campaign. Step 8's
+first part (2026-12-25): ordered bodies with TOUGH sized to the working parts, and the
+fighting tactics (health with losses, pullback, retreating for a stranded member, re-engaging
+only with life left). Its other parts (reinforcements, the energy gate, boosts) come as
+they're needed. The rest is design. A rethink of attacks: [ATTACKS.md](ATTACKS.md) Phase 1
 (intel) is built and stays; its phases 2–5 become pieces of campaigns (see "How ATTACKS.md fits").
 
 ## Goals
@@ -702,7 +705,48 @@ console ──► Memory.campaigns ──► planCampaigns (pure, empire) ──
      after scouting: …`, back to `ready` by default) before the units go in.
    - The tower check summed the units' hits (a slow wear: a warning); towers focus one creep, and
      W12S12 killed one every ~6 ticks. It's per creep now (see above).
-8. ATTACKS.md phases 2, 4 and 5 as they're needed.
+8. ATTACKS.md phases 2, 4 and 5 as they're needed. **Built** (2026-12-25), after the W12S12
+   test (2 towers killed a creep every ~6 ticks):
+   - **Body order** (`MILITARY_PART_ORDER`, an `order` on `BodyPattern`): TOUGH, the working parts
+     (WORK, ATTACK, RANGED_ATTACK), MOVE, then HEAL. Damage takes parts from the front, so a
+     creep loses TOUGH first and MOVE last, and healers heal until they're nearly dead. Squads
+     and home defense use it too (`SQUAD_BODIES`).
+   - **TOUGH sized to the body** (`unitParts` in [campaigns/units.ts](../src/campaigns/units.ts)):
+     a `tough` unit's creeps get one TOUGH per 3 working parts (melee, dismantlers) or per 4
+     (ranged, healers), rounded up, and a MOVE for every other part, as many working parts as
+     the energy, the role's usual cap and 50 parts allow. It was a fixed 3 TOUGH + 3 MOVE in front
+     of the pattern.
+   - **Health with losses** (`attack` and `dismantle`, `advanceAssault`): the members' max hits
+     when they go in are saved (`strength`), and health while engaged is measured against them,
+     so a member that dies counts as 0 instead of raising the average. Recorded again each time
+     they go back in.
+   - **Pullback** (`nextPulled`, `pullback`): with a healer alive, a member in the target room
+     below 50% (`PULLBACK_BELOW`) pulls back to `pullbackPost`, across the border from the
+     entrance's best drain tile and two tiles in (out of the towers' reach, off the exit tiles),
+     until 90%. If none of the pulled back members can heal, a medic (the first healer by name)
+     goes with them. Healers there heal themselves first, then the most hurt in reach; the
+     healers still fighting heal pulled back members in the room as they leave (the most hurt
+     first, as always). The leader and the stragglers check count only the members still
+     fighting.
+   - **Stranded members** (`stranded`): the whole unit also retreats when a member in the target
+     room below 30% (`CRITICAL_BELOW`) isn't a healer and no healer is within 3. `show` and the
+     panel say why it retreated (`formatAssault`).
+   - **Re-engaging with life left** (`tooOld`): while retreating, if the oldest member can't walk
+     from the meeting point to the focus (`walkInTicks`: tiles, at full speed) and fight
+     `MIN_FIGHT_TICKS` (300), the node ends `failed` ("too old to go back in"), which goes to
+     `ready` by default.
+
+   **Different from planned:**
+   - Pulled back creeps leave the room rather than stepping behind the squad inside it: towers
+     reach every tile of their room, so across the border is the only cover.
+   - No retreat on "damage taken more than healing for several ticks": a unit tanking towers
+     loses a little every tick even when it's winning. Pullback and the stranded rule cover the
+     creeps that would die first.
+   - No `squadPullback` journal event yet; the running node's line in `show` lists who's pulled
+     back.
+   - Still to come with step 8: reinforcements for creeps lost after a node forms (a
+     `REINFORCE_PRIORITY` with a life check), the energy gate before the first creep, the
+     formation time in the journal, and boosts (needs labs).
 
 ## Decisions
 

@@ -76,16 +76,17 @@ export function roomOnSide(room: RoomName, side: RoomSide): RoomName | undefined
 }
 
 /**
- * The tile just across the border from a tile one in from `side`: in the neighbouring room, one
- * in from the facing side. Two moves apart (through the exit tiles), and out of the room's towers' reach.
+ * The tile just across the border from a tile one in from `side`: in the neighbouring room,
+ * `depth` in from the facing side (one by default: two moves apart, through the exit tiles), and
+ * out of the room's towers' reach.
  */
-export function acrossBorder(room: RoomName, side: RoomSide, tile: { x: number; y: number }): { x: number; y: number; roomName: RoomName } | undefined {
+export function acrossBorder(room: RoomName, side: RoomSide, tile: { x: number; y: number }, depth = 1): { x: number; y: number; roomName: RoomName } | undefined {
     const neighbour = roomOnSide(room, side);
     if (!neighbour) {
         return undefined;
     }
     const along = side === 'top' || side === 'bottom' ? tile.x : tile.y;
-    return { ...tileFromSide(OPPOSITE[side], 1, along), roomName: neighbour };
+    return { ...tileFromSide(OPPOSITE[side], depth, along), roomName: neighbour };
 }
 
 /** The side a tile is one in from (the first, for corners), if any. */

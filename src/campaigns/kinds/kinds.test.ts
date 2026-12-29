@@ -5,7 +5,9 @@ import { worldOf } from 'testing/builders/world';
 import { MyCreepSnapshot, RoomSnapshot } from 'snapshot/types';
 import { RALLY_TIMEOUT } from 'military/squad_task';
 import { Campaign, NodeRun, PlanNode } from '../types';
-import { attackStep, AttackState, MAX_STALLED_RETREATS } from './attack';
+import {
+    attackStep, AttackState, MAX_STALLED_RETREATS, MIN_FIGHT_TICKS, nextPulled, pullbackPost, walkInTicks,
+} from './attack';
 import { dismantleStep, dismantleTarget, GUARD_RANGE } from './dismantle';
 import { groupStep } from './group';
 import { RunContext } from './runtime';
@@ -58,7 +60,9 @@ describe('attack: advance', () => {
 
     test('retreats below RETREAT_BELOW, counting a retreat without progress', () => {
         const result = attackStep.advance(ATTACK, formed(), withBreach(), ctx(hurt()));
-        expect(result.state).toEqual({ mode: 'retreat', retreats: 1, stalls: 1, hits: 105_000 });
+        expect(result.state).toEqual({
+            mode: 'retreat', retreats: 1, stalls: 1, hits: 105_000, strength: 600, pulled: '', why: '17% of the strength it went in with',
+        });
     });
 
     test('a retreat after real damage is progress', () => {
@@ -86,6 +90,93 @@ describe('attack: advance', () => {
 
     test('success once the visible target has no objectives', () => {
         expect(attackStep.advance(ATTACK, formed(), withBreach(), ctx(aRoom('W3N1').build()))).toEqual({ outcome: 'success' });
+    });
+});
+
+describe('attack: tactics', () => {
+    const melee = (name: string, x: number, hits = 300, overrides = {}) =>
+        [name, x, 25, { hits, hitsMax: 300, memory: campaignMemory('melee', 'main'), ...overrides }] as const;
+    const healer = (name: string, x: number, hits = 300) =>
+        [name, x, 25, { hits, hitsMax: 300, activeParts: { [HEAL]: 1, [MOVE]: 1 }, memory: campaignMemory('healer', 'main') }] as const;
+
+    test('members lost since the engagement began count as 0 hits', () => {
+        // Two full members left of the 2,000 hits that went in: 30%, though the living are at 100%.
+        const room = aRoom('W3N1').withSpawn(25, 25, { owner: 'other' })
+            .withMyCreep(...melee('m1', 30)).withMyCreep(...healer('h1', 31)).build();
+        expect(attackStep.advance(ATTACK, formed({ strength: 2000 }), withBreach(), ctx(room)).state)
+            .toMatchObject({ mode: 'retreat', why: '30% of the strength it went in with' });
+        expect(attackStep.advance(ATTACK, formed({ strength: 600 }), withBreach(), ctx(room)).state)
+            .toMatchObject({ mode: 'engage', strength: 600 });
+    });
+
+    test('the strength is recorded when it goes in, and again after each retreat', () => {
+        const room = aRoom('W2N1').withMyCreep(...melee('m1', 5)).withMyCreep(...healer('h1', 6)).build();
+        expect(attackStep.advance(ATTACK, formed(), withBreach(), ctx(room)).state).toMatchObject({ strength: 600 });
+        expect(attackStep.advance(ATTACK, formed({ mode: 'retreat', strength: 2000 }), withBreach(), ctx(room)).state)
+            .toMatchObject({ mode: 'engage', strength: 600, pulled: '' });
+    });
+
+    test('retreats when a member below 30% has no healer in reach', () => {
+        const far = aRoom('W3N1').withSpawn(25, 25, { owner: 'other' })
+            .withMyCreep(...melee('m1', 30, 80)).withMyCreep(...healer('h1', 40)).build();
+        expect(attackStep.advance(ATTACK, formed(), withBreach(), ctx(far)).state)
+            .toMatchObject({ mode: 'retreat', why: 'm1 at 27% with no healer in reach' });
+        // With a healer in reach it only pulls back.
+        const near = aRoom('W3N1').withSpawn(25, 25, { owner: 'other' })
+            .withMyCreep(...melee('m1', 30, 80)).withMyCreep(...healer('h1', 33)).build();
+        expect(attackStep.advance(ATTACK, formed(), withBreach(), ctx(near)).state).toMatchObject({ mode: 'engage', pulled: 'm1' });
+    });
+
+    test('pulling back: below 50% in the target room, back in at 90%; nobody without a healer', () => {
+        const at = (room: string, hits: number) => aRoom(room).withMyCreep(...melee('m1', 30, hits)).withMyCreep(...healer('h1', 31)).build();
+        const alive = (room: RoomSnapshot) => room.creepsPresent;
+        expect(nextPulled('', alive(at('W3N1', 140)), 'W3N1')).toBe('m1');
+        // Hurt outside the target room: nothing to pull back from.
+        expect(nextPulled('', alive(at('W2N1', 140)), 'W3N1')).toBe('');
+        expect(nextPulled('m1', alive(at('W2N1', 250)), 'W3N1')).toBe('m1');
+        expect(nextPulled('m1', alive(at('W2N1', 280)), 'W3N1')).toBe('');
+        const alone = aRoom('W3N1').withMyCreep(...melee('m1', 30, 140)).build();
+        expect(nextPulled('', alone.creepsPresent, 'W3N1')).toBe('');
+    });
+
+    test('after a retreat, units too old to walk in and fight end the node', () => {
+        const walk = walkInTicks(withBreach());
+        expect(walk).toBe(33);
+        const old = aRoom('W2N1')
+            .withMyCreep(...melee('m1', 5, 300, { ticksToLive: walk + MIN_FIGHT_TICKS - 1 })).withMyCreep(...healer('h1', 6)).build();
+        expect(attackStep.advance(ATTACK, formed({ mode: 'retreat' }), withBreach(), ctx(old))).toEqual({
+            outcome: 'failed', note: `too old to go back in (${walk + MIN_FIGHT_TICKS - 1} ticks to live; ${walk} to walk in + ${MIN_FIGHT_TICKS} to fight)`,
+        });
+    });
+
+    test('pulled back members go across the border from the entrance; a medic goes with them', () => {
+        expect(pullbackPost(withBreach())).toEqual({ x: 2, y: 25, roomName: 'W2N1' });
+        const c = ctx(theirRoom()
+            .withMyCreep(...melee('m1', 23, 120))
+            .withMyCreep('m2', 23, 26, { memory: campaignMemory('melee', 'main') })
+            .withMyCreep(...healer('h1', 24))
+            .withMyCreep(...healer('h2', 24, 300))
+            .build());
+        const intents = attackStep.decide(ATTACK, formed({ pulled: 'm1' }), withBreach(), creepsOf(c), c);
+        const post = { x: 2, y: 25, roomName: 'W2N1' };
+        expect(intents).toContainEqual({ kind: 'move', creepName: 'm1', target: post, range: 1 });
+        // h1 (first by name) is the medic: it heals m1 on the way out. h2 stays with the fight.
+        expect(intents).toContainEqual({ kind: 'heal', creepName: 'h1', targetId: c.creeps.find(cr => cr.name === 'm1')!.id });
+        expect(intents).toContainEqual({ kind: 'move', creepName: 'h1', target: post, range: 1 });
+        expect(intents.filter(i => 'creepName' in i && i.creepName === 'h2' && i.kind === 'move' && 'target' in i && i.target === post)).toEqual([]);
+        expect(intents).toContainEqual({ kind: 'attack', creepName: 'm2', targetId: 'ramp' });
+    });
+
+    test('a pulled back healer heals the others itself: no medic', () => {
+        const c = ctx(theirRoom()
+            .withMyCreep(...melee('m1', 23, 120))
+            .withMyCreep(...healer('h1', 24, 100))
+            .withMyCreep(...healer('h2', 25))
+            .build());
+        const intents = attackStep.decide(ATTACK, formed({ pulled: 'h1,m1' }), withBreach(), creepsOf(c), c);
+        expect(intents).toContainEqual({ kind: 'heal', creepName: 'h1', targetId: c.creeps.find(cr => cr.name === 'h1')!.id });
+        expect(intents.some(i => 'creepName' in i && i.creepName === 'h2' && i.kind === 'move' && 'target' in i
+            && (i.target as { roomName: string }).roomName === 'W2N1')).toBe(false);
     });
 });
 

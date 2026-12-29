@@ -1,22 +1,45 @@
 import { SQUAD_BODIES } from "military/squads";
 import { MyCreepSnapshot } from "snapshot/types";
+import { bodyCost, buildBody, MILITARY_PART_ORDER, orderParts } from "spawning/body";
 import { BodyPattern } from "tasks/types";
 import { Campaign, PlanNode, UNIT_ROLES, UnitRole, UnitSpec } from "./types";
 
 /** WORK and MOVE: 25 WORK takes BREACH_POWER hits a tick off a structure. */
-export const DISMANTLER_BODY: BodyPattern = { pattern: [WORK, MOVE], maxRepeats: 25 };
+export const DISMANTLER_BODY: BodyPattern = { pattern: [WORK, MOVE], maxRepeats: 25, order: MILITARY_PART_ORDER };
 
-/** TOUGH parts first, with the MOVE to carry them: they soak the first hits (`tough: true` units). */
-const TOUGH_BASE: readonly BodyPartConstant[] = [TOUGH, TOUGH, TOUGH, MOVE, MOVE, MOVE];
+/** The body a role's creeps get without TOUGH, ordered for combat. */
+export function unitBody(role: UnitRole): BodyPattern {
+    return role === 'dismantler' ? DISMANTLER_BODY : SQUAD_BODIES[role];
+}
 
-/** The body a role's creeps get. With `tough`, TOUGH comes first and the pattern repeats less. */
-export function unitBody(role: UnitRole, tough = false): BodyPattern {
-    const body = role === 'dismantler' ? DISMANTLER_BODY : SQUAD_BODIES[role];
+/**
+ * Working parts per TOUGH part in `tough` bodies (ATTACKS.md Phase 2): melee and dismantlers are
+ * in front, where they're shot first; ranged creeps and healers stand back.
+ */
+export const WORK_PER_TOUGH: Record<UnitRole, number> = { melee: 3, dismantler: 3, ranged: 4, healer: 4 };
+
+/**
+ * A role's body built for `energy`, or null if not even one working part fits. With `tough`:
+ * as many working parts as fit (up to the role's usual cap), one TOUGH per WORK_PER_TOUGH of
+ * them (rounded up), and one MOVE per other part so it keeps full speed on plains. Ordered for
+ * combat either way: TOUGH, working parts, MOVE, HEAL (MILITARY_PART_ORDER).
+ */
+export function unitParts(role: UnitRole, tough: boolean | undefined, energy: number): BodyPartConstant[] | null {
+    const body = unitBody(role);
     if (!tough) {
-        return body;
+        return buildBody(body, energy);
     }
-    const room = Math.floor((MAX_CREEP_SIZE - TOUGH_BASE.length) / body.pattern.length);
-    return { base: TOUGH_BASE, pattern: body.pattern, maxRepeats: Math.min(body.maxRepeats, room) };
+    const work = body.pattern.find(p => p !== MOVE) ?? MOVE;
+    for (let n = body.maxRepeats; n >= 1; n--) {
+        const toughParts = Math.ceil(n / WORK_PER_TOUGH[role]);
+        const move = n + toughParts;
+        const parts = [...Array<BodyPartConstant>(toughParts).fill(TOUGH), ...Array<BodyPartConstant>(n).fill(work),
+            ...Array<BodyPartConstant>(move).fill(MOVE)];
+        if (parts.length <= MAX_CREEP_SIZE && bodyCost(parts) <= energy) {
+            return orderParts(parts, MILITARY_PART_ORDER);
+        }
+    }
+    return null;
 }
 
 /** The campaign's creeps (spawning included), wherever they are. */

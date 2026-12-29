@@ -79,7 +79,7 @@ export function restPost(post: Pos): Pos {
 }
 
 /** Heal in place, never moving for it: itself if hurt, else the most hurt in reach (1 to heal, 3 to heal from range). */
-function healInPlace(creep: MyCreepSnapshot, group: readonly MyCreepSnapshot[]): Intent[] {
+export function healInPlace(creep: MyCreepSnapshot, group: readonly MyCreepSnapshot[]): Intent[] {
     if ((creep.activeParts[HEAL] ?? 0) === 0) {
         return [];
     }

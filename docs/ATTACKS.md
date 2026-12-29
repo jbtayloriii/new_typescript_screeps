@@ -2,7 +2,10 @@
 
 Status: Phase 1 (intel) done on 2026-12-05; phases 2–5 are design, not started. Attacks are now
 campaigns ([CAMPAIGNS.md](CAMPAIGNS.md)): `cmd.attack` starts an assault campaign (2026-12-10),
-and phases 2–5 become parts of steps and units. Builds on the phase 5 squads ([ROADMAP.md](ROADMAP.md), `military/`)
+and phases 2–5 become parts of steps and units. Built in campaigns so far: dismantlers and
+breaching (Phase 3), the meeting point as staging and retreating there (Phase 4), and from
+CAMPAIGNS.md step 8 (2026-12-25) body order and TOUGH (Phase 2), squad health with losses,
+pullback, the stranded-member retreat and re-engaging only with life left (Phase 4). Builds on the phase 5 squads ([ROADMAP.md](ROADMAP.md), `military/`)
 and, for boosts, on [LABS.md](LABS.md).
 
 ## Goals
