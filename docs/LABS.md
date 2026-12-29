@@ -102,7 +102,8 @@ something we can't get any other way:
   ([pathfinding/stamps.ts](../src/pathfinding/stamps.ts)).
 - `NOT_YET_BUILT` ([base/construction.ts](../src/base/construction.ts)) keeps labs, extractor
   and terminal from being built.
-- `StructureSnapshot.store` is an `EnergyStore`: energy only. Creeps' stores are energy only too.
+- `StructureSnapshot.store` is an `EnergyStore`: energy only, like creeps' stores. Anything else they
+  hold is in `resources` (added for [POWER.md](POWER.md)).
 - `TransferIntent`/`WithdrawIntent` already take any `ResourceConstant`, and `HarvestIntent`
   takes a `Mineral` id.
 - Nothing mines minerals, runs reactions or boosts. Damage estimates assume unboosted hostiles
@@ -115,10 +116,9 @@ Labs need minerals in and compounds out, so three things come first.
 
 ### 1. Resources in snapshots
 
-- `StructureSnapshot.resources?: Partial<Record<ResourceConstant, number>>` for stores holding
-  more than energy (storage, terminal, labs, containers, factory). Labs also get `mineralType`
-  and `cooldown`.
-- The same for creeps that carry minerals.
+- Done: `resources?: Partial<Record<ResourceConstant, number>>` on structures, creeps, ruins and
+  tombstones that hold more than energy. It leaves energy out.
+- Labs also get `mineralType` and `cooldown`.
 - `RoomSnapshot.mineral`: `{ id, pos, mineralType, mineralAmount, density, ticksToRegeneration }`,
   plus the extractor's `cooldown`.
 - A pure `inventory(room)` in a new `labs/inventory.ts`: totals per resource across storage,

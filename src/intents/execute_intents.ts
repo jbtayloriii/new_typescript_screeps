@@ -120,6 +120,16 @@ export function executeIntent(intent: Intent): IntentReturnCode {
             if (!target) return ERR_INVALID_TARGET;
             return link.transferEnergy(target, intent.amount);
         }
+        case 'processPower': {
+            const powerSpawn = Game.getObjectById(intent.powerSpawnId);
+            if (!powerSpawn) return ERR_NOT_FOUND;
+            return powerSpawn.processPower();
+        }
+        case 'observeRoom': {
+            const observer = Game.getObjectById(intent.observerId);
+            if (!observer) return ERR_NOT_FOUND;
+            return observer.observeRoom(intent.roomName);
+        }
         case 'createConstructionSite': {
             const room = Game.rooms[intent.pos.roomName];
             if (!room) return ERR_NOT_FOUND;

@@ -134,6 +134,24 @@ describe('executeIntents', () => {
         expect(flag.remove).toHaveBeenCalled();
     });
 
+    test('processes power and observes rooms', () => {
+        const powerSpawnId = 'ps' as Id<StructurePowerSpawn>;
+        const observerId = 'obs' as Id<StructureObserver>;
+        objects[powerSpawnId] = mockInstanceOf<StructurePowerSpawn>({ id: powerSpawnId, processPower: () => OK });
+        objects[observerId] = mockInstanceOf<StructureObserver>({ id: observerId, observeRoom: () => ERR_NOT_IN_RANGE });
+
+        const results = executeIntents([
+            { kind: 'processPower', powerSpawnId },
+            { kind: 'observeRoom', observerId, roomName: 'W10N1' },
+            { kind: 'processPower', powerSpawnId: 'missing' as Id<StructurePowerSpawn> },
+            { kind: 'observeRoom', observerId: 'missing' as Id<StructureObserver>, roomName: 'W10N1' },
+        ]);
+
+        expect(results.map(r => r.code)).toEqual([OK, ERR_NOT_IN_RANGE, ERR_NOT_FOUND, ERR_NOT_FOUND]);
+        expect((objects[powerSpawnId] as StructurePowerSpawn).processPower).toHaveBeenCalled();
+        expect((objects[observerId] as StructureObserver).observeRoom).toHaveBeenCalledWith('W10N1');
+    });
+
     test('runs combat intents', () => {
         const fighter = creep as unknown as Record<string, unknown>;
         for (const method of ['attack', 'rangedAttack', 'heal', 'rangedHeal', 'rangedMassAttack', 'attackController', 'reserveController', 'dismantle']) {

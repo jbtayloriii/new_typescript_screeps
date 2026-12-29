@@ -131,6 +131,43 @@ describe('buildRoomSnapshot', () => {
         expect(snapshot.tombstones).toEqual([{ id: 'tomb', pos: pos(8, 8), energy: 40 }]);
     });
 
+    test('maps what stores hold besides energy, leaving out empty amounts', () => {
+        const withPower = (energy: number, power: number) => ({ ...store(energy, 1000), [RESOURCE_POWER]: power });
+        const storage = mockStructure(STRUCTURE_STORAGE, {
+            id: 'storage' as Id<StructureStorage>, pos: pos(10, 10), hits: 10000, hitsMax: 10000, my: true, store: withPower(500, 300),
+        });
+        const powerSpawn = mockStructure(STRUCTURE_POWER_SPAWN, {
+            id: 'ps' as Id<StructurePowerSpawn>, pos: pos(11, 10), hits: 5000, hitsMax: 5000, my: true, store: withPower(50, 0),
+        });
+        const ruin = mockInstanceOf<Ruin>({ id: 'ruin' as Id<Ruin>, pos: pos(9, 9), store: withPower(0, 2000) });
+        const tombstone = mockInstanceOf<Tombstone>({ id: 'tomb' as Id<Tombstone>, pos: pos(8, 8), store: withPower(0, 40) });
+        const hauler = mockInstanceOf<Creep>({
+            id: 'h' as Id<Creep>, name: 'h', pos: pos(7, 7), hits: 100, hitsMax: 100, body: [{ type: CARRY, hits: 100 }],
+            store: withPower(0, 50), spawning: false, ticksToLive: 100, memory: {} as CreepMemory,
+        });
+
+        const snapshot = buildRoomSnapshot(mockRoom({
+            [FIND_STRUCTURES]: [storage, powerSpawn], [FIND_RUINS]: [ruin], [FIND_TOMBSTONES]: [tombstone], [FIND_MY_CREEPS]: [hauler],
+        }), 1);
+
+        expect(snapshot.structures[0]).toMatchObject({ store: { energy: 500 }, resources: { [RESOURCE_POWER]: 300 } });
+        expect(snapshot.structures[1]).not.toHaveProperty('resources');
+        expect(snapshot.ruins[0]).toMatchObject({ energy: 0, resources: { [RESOURCE_POWER]: 2000 } });
+        expect(snapshot.tombstones[0].resources).toEqual({ [RESOURCE_POWER]: 40 });
+        expect(snapshot.creepsPresent[0].resources).toEqual({ [RESOURCE_POWER]: 50 });
+    });
+
+    test('maps power banks', () => {
+        const bank = mockStructure(STRUCTURE_POWER_BANK, {
+            id: 'bank' as Id<StructurePowerBank>, pos: pos(20, 20), hits: 1500000, hitsMax: 2000000, my: false, power: 3200, ticksToDecay: 4100,
+        });
+        const snapshot = buildRoomSnapshot(mockRoom({ [FIND_STRUCTURES]: [bank] }), 1);
+        expect(snapshot.structures).toEqual([{
+            id: 'bank', structureType: STRUCTURE_POWER_BANK, pos: pos(20, 20), hits: 1500000, hitsMax: 2000000, owner: 'other',
+            powerBank: { power: 3200, ticksToDecay: 4100 },
+        }]);
+    });
+
     test('copies reservations and dropped resources', () => {
         const controller = mockStructure(STRUCTURE_CONTROLLER, {
             id: 'ctrl' as Id<StructureController>, pos: pos(20, 20), my: false, level: 0, progress: 0, progressTotal: 0,

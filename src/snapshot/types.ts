@@ -22,6 +22,12 @@ export interface EnergyStore {
     readonly freeCapacity: number;
 }
 
+/**
+ * What a store holds besides energy (e.g. power or minerals), by resource. Snapshots leave it out
+ * when there's nothing but energy.
+ */
+export type OtherResources = Readonly<Partial<Record<ResourceConstant, number>>>;
+
 /** Who owns a structure. Neutral structures (roads, containers, walls) have no owner. */
 export type Ownership = 'me' | 'other' | 'none';
 
@@ -34,6 +40,10 @@ export interface StructureSnapshot {
     readonly owner: Ownership;
     /** Present for structures with a store (spawns, extensions, towers, containers, storage...). */
     readonly store?: EnergyStore;
+    /** Present for structures holding anything besides energy (e.g. power in storage or a power spawn). */
+    readonly resources?: OtherResources;
+    /** Present for power banks: the power inside, and ticks until the bank disappears. */
+    readonly powerBank?: { readonly power: number; readonly ticksToDecay: number };
     /** Present for links: ticks until the link can send again. */
     readonly cooldown?: number;
     /** Present for spawns. */
@@ -86,12 +96,14 @@ export interface RuinSnapshot {
     readonly id: Id<Ruin>;
     readonly pos: Pos;
     readonly energy: number;
+    readonly resources?: OtherResources;
 }
 
 export interface TombstoneSnapshot {
     readonly id: Id<Tombstone>;
     readonly pos: Pos;
     readonly energy: number;
+    readonly resources?: OtherResources;
 }
 
 export interface DroppedResourceSnapshot {
@@ -120,6 +132,8 @@ export interface CreepSnapshotBase {
     readonly hitsMax: number;
     readonly activeParts: BodyPartCounts;
     readonly store: EnergyStore;
+    /** Present while the creep carries anything besides energy. */
+    readonly resources?: OtherResources;
     readonly spawning: boolean;
     /** Undefined while spawning. */
     readonly ticksToLive?: number;

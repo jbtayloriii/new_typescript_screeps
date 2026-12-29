@@ -7,6 +7,7 @@ import {
     EnergyStore,
     HostileCreepSnapshot,
     MyCreepSnapshot,
+    OtherResources,
     Ownership,
     Pos,
     RoomSnapshot,
@@ -118,6 +119,10 @@ function toStructureSnapshot(structure: AnyStructure): StructureSnapshot {
     };
     if ("store" in structure) {
         snapshot.store = toEnergyStore(structure.store as StoreDefinition);
+        Object.assign(snapshot, otherResources(structure.store as StoreDefinition));
+    }
+    if (structure.structureType === STRUCTURE_POWER_BANK) {
+        snapshot.powerBank = { power: structure.power, ticksToDecay: structure.ticksToDecay };
     }
     if (structure.structureType === STRUCTURE_LINK) {
         snapshot.cooldown = structure.cooldown;
@@ -147,12 +152,19 @@ function toEnergyStore(store: StoreDefinition): EnergyStore {
     };
 }
 
+/** `{ resources }` with what the store holds besides energy, or `{}` if that's nothing. */
+function otherResources(store: StoreDefinition): { resources?: OtherResources } {
+    const held = Object.entries(store).filter(([resource, amount]) =>
+        resource !== RESOURCE_ENERGY && typeof amount === 'number' && amount > 0);
+    return held.length > 0 ? { resources: Object.fromEntries(held) as OtherResources } : {};
+}
+
 function toRuinSnapshot(ruin: Ruin): RuinSnapshot {
-    return { id: ruin.id, pos: toPos(ruin.pos), energy: ruin.store[RESOURCE_ENERGY] };
+    return { id: ruin.id, pos: toPos(ruin.pos), energy: ruin.store[RESOURCE_ENERGY], ...otherResources(ruin.store) };
 }
 
 function toTombstoneSnapshot(tombstone: Tombstone): TombstoneSnapshot {
-    return { id: tombstone.id, pos: toPos(tombstone.pos), energy: tombstone.store[RESOURCE_ENERGY] };
+    return { id: tombstone.id, pos: toPos(tombstone.pos), energy: tombstone.store[RESOURCE_ENERGY], ...otherResources(tombstone.store) };
 }
 
 function toConstructionSiteSnapshot(site: ConstructionSite): ConstructionSiteSnapshot {
@@ -184,6 +196,7 @@ function toCreepSnapshotBase(creep: Creep): CreepSnapshotBase {
         hitsMax: creep.hitsMax,
         activeParts: countActiveParts(creep.body),
         store: toEnergyStore(creep.store),
+        ...otherResources(creep.store),
         spawning: creep.spawning,
         ticksToLive: creep.ticksToLive,
     };

@@ -365,6 +365,15 @@ Design in [LABS.md](LABS.md).
 - [ ] Boosting from spawn requests, starting with home defense.
 - [ ] Automatic targets from rules, reserves sized from use, `labs` HUD panel.
 
+### Phase 10: Power harvesting
+Break power banks in highway rooms and process the power, as the prerequisite for power creeps.
+Design in [POWER.md](POWER.md).
+- [x] Resources besides energy and power banks in snapshots; `processPower` and `observeRoom` intents.
+- [ ] Processing: an operator that loads the power spawn from spare energy.
+- [ ] Highway scouting: paths to highway rooms, bank intel, the observer.
+- [ ] Harvesting from `cmd.powerHarvest(room)`: attacker and healer pairs, then haulers.
+- [ ] Automatic harvests, journal events and a `power` HUD panel.
+
 ### Later / optional
 - [ ] Simulation tests over multiple ticks with `screeps-server-mockup`, if unit tests miss bugs
       in how the parts fit together.

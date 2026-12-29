@@ -75,6 +75,12 @@ export type TowerIntent = TowerAttackIntent | TowerHealIntent | TowerRepairInten
 /** Sends `amount` energy from one link to another (3% is lost on the way). See base/links.ts. */
 export type LinkTransferIntent = { kind: 'linkTransfer'; linkId: Id<StructureLink>; targetId: Id<StructureLink>; amount: number };
 
+/** Turns 1 power and 50 energy in a power spawn into Global Power Level progress. */
+export type ProcessPowerIntent = { kind: 'processPower'; powerSpawnId: Id<StructurePowerSpawn> };
+
+/** Gives vision of a room within OBSERVER_RANGE next tick. */
+export type ObserveRoomIntent = { kind: 'observeRoom'; observerId: Id<StructureObserver>; roomName: RoomName };
+
 export type CreateConstructionSiteIntent = {
     kind: 'createConstructionSite';
     pos: Pos;
@@ -109,6 +115,8 @@ export type Intent =
     | RecycleIntent
     | TowerIntent
     | LinkTransferIntent
+    | ProcessPowerIntent
+    | ObserveRoomIntent
     | CreateConstructionSiteIntent
     | SetCreepMemoryIntent;
 
