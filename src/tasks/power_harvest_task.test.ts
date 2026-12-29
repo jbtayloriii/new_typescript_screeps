@@ -272,6 +272,8 @@ describe('a whole harvest', () => {
         const r = simulate();
         expect(r).toMatchObject({ status: 'done', attackerDeaths: 0, spawnedRoles: { powerHealer: 3, powerAttacker: 3, powerHauler: 3 } });
         expect(r.stored).toBeGreaterThan(3000 * 0.95);
+        expect(r.d.powerHome).toBe(r.stored);
+        expect(r.reason).toBe(`${r.stored} of 3000 power brought home`);
         expect(r.tick).toBeLessThan(3000);
     });
 

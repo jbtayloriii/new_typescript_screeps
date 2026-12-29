@@ -11,9 +11,9 @@ export const MAX_JOURNAL_BYTES = 90_000;
 /** Pending events kept if the segment can't be written for a while (oldest dropped first). */
 export const MAX_PENDING_EVENTS = 100;
 
-/** Directive types whose life is journaled: attacks, defenses and claims. */
+/** Directive types whose life is journaled: attacks, defenses, claims and power harvests. */
 export function isJournaled(type: DirectiveType): boolean {
-    return isMilitary(type) || type === 'claim';
+    return isMilitary(type) || type === 'claim' || type === 'powerHarvest';
 }
 
 function journalMemory(memory: Memory): JournalMemory {
@@ -124,6 +124,10 @@ export function directiveEndedEvent(d: Directive, tick: number): JournalEvent {
 
 export function claimPhaseEvent(d: Directive, tick: number): JournalEvent {
     return directiveEvent(d, tick, 'claimPhase', `${d.phase ?? 'scouting'}${d.reason ? `: ${d.reason}` : ''}`);
+}
+
+export function powerBankBrokenEvent(d: Directive, tick: number): JournalEvent {
+    return directiveEvent(d, tick, 'powerBankBroken', `${d.loosePower ?? 0} power, ${tick - d.createdAt} ticks after the start`);
 }
 
 /**

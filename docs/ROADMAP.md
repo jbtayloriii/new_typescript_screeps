@@ -372,7 +372,7 @@ Design in [POWER.md](POWER.md).
 - [x] Processing: an operator that loads the power spawn from spare energy.
 - [x] Highway scouting: paths to highway rooms, bank intel, the observer. `cmd.highways()` lists the banks.
 - [x] Harvesting from `cmd.powerHarvest(room)`: attacker and healer pairs, then haulers.
-- [ ] Automatic harvests, journal events and a `power` HUD panel.
+- [x] Automatic harvests, journal events and a `power` HUD panel.
 
 ### Later / optional
 - [ ] Simulation tests over multiple ticks with `screeps-server-mockup`, if unit tests miss bugs

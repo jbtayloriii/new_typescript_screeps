@@ -66,6 +66,15 @@ describe('planHarvestPhase: hauling', () => {
         expect(plan(hauling(), highway(), carrier).end).toBeUndefined();
     });
 
+    test('counts the power put in storage, not what died with its hauler', () => {
+        const d = hauling({ loads: { h: 1250, dead: 1000 }, powerHome: 1250 });
+        expect(plan(d, highway(), carrier).patch).toMatchObject({ loads: { h: 500 }, powerHome: 2000 });
+        const empty = aRoom('W11S14').withTick(1000).withRcl(8).withMyCreep('h', 5, 5, { memory: { taskName: 't', baseRoomName: 'W11S14', role: 'powerHauler' } }).build();
+        const result = plan(d, highway(), empty);
+        expect(result.patch).toMatchObject({ loads: {}, powerHome: 2500 });
+        expect(result.end).toEqual({ status: 'done', reason: '2500 of 3000 power brought home' });
+    });
+
     test('fighters or the timeout end it, but never with power on the way', () => {
         const contested = highway().withDrop(25, 25, 1200, RESOURCE_POWER).withHostile(26, 26, { owner: 'them' });
         expect(plan(hauling(), contested).end?.status).toBe('cancelled');

@@ -1,7 +1,8 @@
 /** The HUD's panels. See docs/VISUALS.md. */
-export type PanelName = 'header' | 'tasks' | 'spawn' | 'economy';
+export type PanelName = 'header' | 'tasks' | 'spawn' | 'economy' | 'power';
 
-export const ALL_PANELS: readonly PanelName[] = ['header', 'tasks', 'spawn', 'economy'];
+export const ALL_PANELS: readonly PanelName[] = ['header', 'tasks', 'spawn', 'economy', 'power'];
+/** `power` is left out: only RCL 8 bases have anything to show in it. */
 export const DEFAULT_PANELS: readonly PanelName[] = ['header', 'tasks', 'spawn', 'economy'];
 
 /** Overlays drawn in the room itself. Never in 'all' or the defaults, since they're busy. */

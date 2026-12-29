@@ -221,6 +221,7 @@ export class Headquarters {
         rcl: room?.controller?.level ?? 0,
         storageEnergy: room ? getMyStructures(room, STRUCTURE_STORAGE).reduce((sum, s) => sum + (s.store?.energy ?? 0), 0) : 0,
         underAttack: room ? homeThreats(room).length > 0 : false,
+        highways: Memory.bases_v3[roomName]?.highways,
       };
     });
   }

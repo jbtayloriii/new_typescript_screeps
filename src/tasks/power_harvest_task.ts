@@ -256,7 +256,7 @@ export function harvestStatus(task: PowerHarvestTaskMemory, ctx: TaskContext): s
     }
     if (d.harvestPhase === 'hauling') {
         const carried = ctx.creeps.reduce((sum, c) => sum + powerIn(c), 0);
-        return `hauling, ${d.loosePower ?? 0} left, ${carried} carried`;
+        return `hauling, ${d.loosePower ?? 0} left, ${carried} carried, ${d.powerHome ?? 0} home`;
     }
     const working = harvestPairs(ctx.creeps).filter(p => isWorking(d, p)).length;
     return `bank ${Math.ceil(100 * d.bank.hits / POWER_BANK_HITS)}%, ${working} pair${working === 1 ? '' : 's'} on it`;

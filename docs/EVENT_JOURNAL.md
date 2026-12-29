@@ -1,6 +1,6 @@
 # Event journal and event capture
 
-The bot keeps a short journal of major events, meaning attacks, defenses and claims. Scripts use it to
+The bot keeps a short journal of major events, meaning attacks, defenses, claims and power harvests. Scripts use it to
 find the ticks to pull room history for, and save each event as a folder that still works after
 the server drops the history. Related: [ROOM_REPLAY.md](ROOM_REPLAY.md) (history format and the
 planned flight recorder).
@@ -13,9 +13,10 @@ the tick once it's loaded (`flushJournal` in `main.ts`). The segment keeps the n
 
 | Event | Recorded by | When |
 | --- | --- | --- |
-| `directiveCreated` | `DirectiveStore.add` | An attack, defend, escort or claim directive is created (planner, flag or console) |
+| `directiveCreated` | `DirectiveStore.add` | An attack, defend, escort, claim or powerHarvest directive is created (planner, flag or console) |
 | `directiveEnded` | `DirectiveStore.end` | It finishes or is cancelled, with the reason |
 | `claimPhase` | `DirectiveStore.update` | A claim changes phase (scouting → evaluating → claiming → building → incubating) |
+| `powerBankBroken` | `DirectiveStore.update` | A power harvest broke its bank, with the power that dropped. Its `directiveEnded` says how much got home |
 | `squadEngage` | `squadTask.decide` | The squad leaves the rally point (home defense: the first defender spawns) |
 | `squadRetreat` / `squadRecover` | `squadTask.decide` | Below the retreat threshold / healed and going back in |
 | `squadRecall` | `squadTask.decide` | Called back from the field, for example by the target's safe mode |

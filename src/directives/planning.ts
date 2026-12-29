@@ -11,6 +11,7 @@ import { chooseNewRemoteRooms, remoteBlocker } from "tasks/remote_selection";
 import { roomLinearDistance } from "utils/room_names";
 import { parseFlag } from "./flags";
 import { planHarvestPhase } from "./power_harvest_phases";
+import { chooseHarvests } from "./power_harvest_selection";
 import { INCUBATION_DONE_RCL, planClaimPhase } from "./claim_phases";
 import { getMyStructures } from "snapshot/queries";
 import { Directive, DirectiveSpec, isEnded, isMilitary, ThreatParts } from "./types";
@@ -25,6 +26,8 @@ export interface BaseSummary {
     readonly storageEnergy: number;
     /** Player attackers in the base room right now (see `military/home_defense.ts`). */
     readonly underAttack: boolean;
+    /** The highway rooms it can reach, if it scouts them. */
+    readonly highways?: HighwaySurvey;
 }
 
 export interface DirectivePlanInput {
@@ -106,6 +109,8 @@ export function autoDefendSize(room: { hostileCombatCreeps: number, invaderCores
  *    squad itself holds back (see `military/squad_task.ts`).
  * 9. Highway scouting: an RCL 8 base with a power spawn or an observer gets a highwayScout directive
  *    for itself (see `tasks/highway_scout_task.ts`).
+ * 10. Power harvests: such a base with a power spawn starts on a good power bank it has seen, one at
+ *    a time (see `power_harvest_selection.ts`).
  */
 export function planDirectives(input: DirectivePlanInput): DirectiveChanges {
     const { world, intel } = input;
@@ -329,6 +334,12 @@ export function planDirectives(input: DirectivePlanInput): DirectiveChanges {
         if (room && canScoutHighways(room) && !known) {
             create.push({ type: 'highwayScout', targetRoom: base.roomName, source: 'auto', baseRoomName: base.roomName });
         }
+    }
+
+    // 10. Automatic power harvests.
+    for (const spec of chooseHarvests(input)) {
+        create.push(spec);
+        alerts.push(`[${spec.targetRoom}] power harvest from ${spec.baseRoomName}: ${spec.reason}`);
     }
 
     return { create, update, end, intents, handoffs, alerts };

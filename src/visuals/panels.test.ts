@@ -1,12 +1,12 @@
 import { describe, expect, test } from '@jest/globals';
 import { BaseReport, TaskReport } from 'base/base_report';
-import { buildPanels, economyPanel, formatBody, headerPanel, spawnQueuePanel, tasksPanel } from './panels';
+import { buildPanels, economyPanel, formatBody, headerPanel, powerPanel, spawnQueuePanel, tasksPanel } from './panels';
 import { COLORS } from './types';
 
 function report(overrides: Partial<BaseReport> = {}): BaseReport {
     return {
         roomName: 'W1N1', tick: 1234, rcl: 3, rclProgress: 0.625, energyAvailable: 400, energyCapacity: 800,
-        economy: { mode: 'static', incomePerTick: 20, upkeepPerTick: 3.25 }, upgradeBudget: 6,
+        economy: { mode: 'static', incomePerTick: 20, upkeepPerTick: 3.25 }, upgradeBudget: 6, power: { banks: [] },
         tasks: [], spawnQueue: [], spawning: [], spawns: { total: 1, busy: 1 },
         ...overrides,
     };
@@ -97,6 +97,27 @@ describe('spawnQueuePanel: creeps spawning now', () => {
     test('shows the creep name when its task is unknown', () => {
         const panel = spawnQueuePanel(report({ spawning: [{ creepName: 'orphan', body: [], needTime: 3, remainingTime: 3 }] }));
         expect(panel.rows).toEqual([{ text: '* orphan                       3/3t ', color: COLORS.good, bar: { fraction: 0, color: COLORS.good } }]);
+    });
+});
+
+describe('powerPanel', () => {
+    const text = (power: BaseReport['power']) => powerPanel(report({ power })).rows.map(r => r.text);
+
+    test('processing, the harvest and the banks in reach', () => {
+        expect(text({
+            processing: '500 power', harvest: { room: 'W10S14', directiveId: 'd7', status: 'bank 40%, 3 pairs on it' }, highwayRooms: 6,
+            banks: [
+                { room: 'W10S14', power: 3200, hits: 800000, travel: 60, ticksLeft: 2400 },
+                { room: 'W10S15', power: 900, hits: 2000000, travel: 110, ticksLeft: 4100 },
+            ],
+        })).toEqual([
+            'Processing: 500 power', 'Harvest W10S14 (d7): bank 40%, 3 pairs on it', '6 highway rooms in reach · 2 banks',
+            '  W10S14  3200 power  60t away  2400t left · 40% hits', '  W10S15  900 power   110t away 4100t left',
+        ]);
+    });
+
+    test('a base without any of it', () => {
+        expect(text({ banks: [] })).toEqual(['Processing: no power spawn', 'No harvest', 'not scouting highways']);
     });
 });
 

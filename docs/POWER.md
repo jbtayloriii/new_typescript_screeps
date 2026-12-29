@@ -1,8 +1,7 @@
 # Power harvesting — design
 
-Status: steps 1–4 (resources in snapshots and new intents, processing, highway scouting, harvesting
-from the console) are done, and RCL 8 bases build the power spawn and observer. Creating harvests
-automatically is still design.
+Status: steps 1–5 (resources in snapshots and new intents, processing, highway scouting, harvesting,
+automatic harvests) are done, and RCL 8 bases build the power spawn and observer.
 
 ## Goals
 
@@ -49,7 +48,7 @@ and full-speed processing uses 50, so one bank at a time is plenty.
 | Directive | Lifetime | Created automatically when |
 | --- | --- | --- |
 | `highwayScout` | ongoing, one per base | the base is RCL 8 with a power spawn or an observer |
-| `powerHarvest` | one per bank | not yet: `cmd.powerHarvest(room)`. Later, when a known bank passes the checks below |
+| `powerHarvest` | one per bank | an RCL 8 base with a power spawn knows a bank that passes the checks below |
 
 A `powerHarvest` starts only when all of these hold (`assessHarvest` in
 [highways/harvest.ts](../src/highways/harvest.ts)). `cmd.powerHarvest(room, { check: true })` shows
@@ -63,6 +62,11 @@ base that can't spawn the healer (7,500 energy).
 - Storage is above the processing threshold and the base isn't under attack.
 - Under 10,000 unprocessed power is in stock.
 - The base isn't already harvesting a bank.
+
+Automatic harvests ([directives/power_harvest_selection.ts](../src/directives/power_harvest_selection.ts))
+also need the bank to have been seen in the last 200 ticks and the base's `highwayScout` directive to
+be active. The planner looks every 10 ticks and picks the bank with the most power for the energy its
+squad costs, then the closest. Two bases never take the same bank.
 
 Cancelling a `powerHarvest` rules out that bank, not the room: directives need the bank's id, since
 a new bank can appear in the same room later. Cancelling a `highwayScout` turns power off for the
@@ -149,6 +153,12 @@ and the squad goes home. Haulers that already carry power go home with what they
 directive waits for them. `cmd.escort(id)` should work for a guard, since it finds creeps
 by directive.
 
+## Watching it
+
+- An alert when a harvest starts, its bank breaks and it ends, with the power brought home.
+- The [event journal](EVENT_JOURNAL.md) keeps the same three: `cmd.journal()`.
+- `cmd.visuals(base, ['power'])`: processing, the harvest under way and the banks in reach.
+
 ## Processing
 
 Built: [tasks/process_power_task.ts](../src/tasks/process_power_task.ts), one task per RCL 8 base with
@@ -172,7 +182,7 @@ a power spawn and a storage. The tasks panel shows the power in stock and what i
 2. **Processing**: the operator and the throttle. ✅
 3. **Highway scouting**: paths, bank intel, the observer. Watch real banks before spending on them. ✅
 4. **Harvesting** from the console: `cmd.powerHarvest(room)`. ✅
-5. **Automation**: automatic `powerHarvest` directives, journal events, a `power` HUD panel.
+5. **Automation**: automatic `powerHarvest` directives, journal events, a `power` HUD panel. ✅
 6. Later: power creeps, boosts, fighting for contested banks.
 
 The thresholds are starting points, to adjust once we've watched a few banks.

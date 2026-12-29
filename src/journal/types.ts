@@ -1,5 +1,5 @@
 /**
- * The event journal: a short record of major events (attacks, defenses, claims), so scripts can
+ * The event journal: a short record of major events (attacks, defenses, claims, power harvests), so scripts can
  * find the ticks to pull room history for (see scripts/capture-event.js and docs/EVENT_JOURNAL.md).
  *
  * Events are queued in `Memory.journal.pending` and moved into memory segment JOURNAL_SEGMENT
@@ -7,12 +7,14 @@
  */
 
 export type JournalEventKind =
-    /** An attack, defend, escort or claim directive was created. */
+    /** An attack, defend, escort, claim or powerHarvest directive was created. */
     | 'directiveCreated'
     /** ... finished or was cancelled. */
     | 'directiveEnded'
     /** A claim moved to its next phase (see `ClaimPhase`). */
     | 'claimPhase'
+    /** A power harvest broke its bank. */
+    | 'powerBankBroken'
     /** A squad left the rally point to fight (home defenders: the first one spawned). */
     | 'squadEngage'
     /** A squad fell below its retreat threshold and is going back to the rally point. */

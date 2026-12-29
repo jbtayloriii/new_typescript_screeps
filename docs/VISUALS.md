@@ -1,6 +1,7 @@
 # Base visuals (HUD) — design
 
-Status: step 1 built (header, tasks, spawn queue and estimated economy panels, `cmd.visuals`).
+Status: step 1 built (header, tasks, spawn queue and estimated economy panels, `cmd.visuals`), plus a
+`power` panel that isn't on by default.
 See "Suggested order" for what's next, and [ROADMAP.md](ROADMAP.md) phase 6.
 
 ## Goals

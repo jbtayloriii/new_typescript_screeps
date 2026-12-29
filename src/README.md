@@ -142,14 +142,17 @@ The empire is split into these pieces:
 
 - **Power harvesting** ([highways/harvest.ts](highways/harvest.ts),
   [directives/power_harvest_phases.ts](directives/power_harvest_phases.ts), design in
-  [docs/POWER.md](../docs/POWER.md)): `cmd.powerHarvest(room)` breaks a known power bank. It first
-  checks the bank's power and time left and the base's energy; `{ check: true }` only shows the plan,
+  [docs/POWER.md](../docs/POWER.md)): an RCL 8 base with a power spawn and highway scouting on
+  starts on a good bank by itself, one at a time
+  ([directives/power_harvest_selection.ts](directives/power_harvest_selection.ts)).
+  `cmd.powerHarvest(room)` does it by hand. Both first check the bank's power and time left and the base's energy; `{ check: true }` only shows the plan,
   `{ force: true }` skips the checks that aren't about whether it's possible. Pairs work at fixed
   stations around the bank, everyone follows the highway path saved on the directive, and the
-  directive goes from breaking to hauling to done. Fighters near the bank cancel it.
+  directive goes from breaking to hauling to done. Fighters near the bank cancel it. Cancelling a harvest rules out
+  its bank; cancelling the base's highwayScout directive stops automatic harvests.
 
-- **Event journal** ([journal/](journal/)): major events (attack, defend, escort and claim
-  directives starting and ending, claim phases, squads moving out, retreating and arriving,
+- **Event journal** ([journal/](journal/)): major events (attack, defend, escort, claim and
+  power harvest directives starting and ending, claim phases, power banks breaking, squads moving out, retreating and arriving,
   safe modes, structures lost while defending a base) are kept in memory segment 90, so scripts
   can find and save the room history for them. Pure code records them with `recordEvent` intents.
   `cmd.journal(count, room)` shows them. See [docs/EVENT_JOURNAL.md](../docs/EVENT_JOURNAL.md).
@@ -345,7 +348,8 @@ The empire is split into these pieces:
   `cmd.visuals('W1N1')` draws panels in the room's top-left corner for 200 ticks: header (RCL,
   mining mode, energy, CPU), tasks (each task's creeps out of wanted, their states and lowest
   TTL), spawn queue (priority order, with what's spawning and what it's waiting for) and economy
-  (estimates for now). `cmd.visuals(room, 'off' | 'all' | [panels])` changes it; `cmd.visuals()`
+  (estimates for now). `power` (processing, the harvest, banks in reach) only shows when asked for.
+  `cmd.visuals(room, 'off' | 'all' | [panels])` changes it; `cmd.visuals()`
   lists rooms with it on. The base tick builds a plain `BaseReport`
   ([base/base_report.ts](base/base_report.ts)) only when visuals are on; pure functions turn it
   into panels and draw commands, and `visuals/render.ts` is the only code calling `RoomVisual`.

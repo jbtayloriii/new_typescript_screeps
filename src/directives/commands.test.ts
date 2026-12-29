@@ -227,7 +227,7 @@ describe('cmd.powerHarvest', () => {
         ] } };
         const cmd = createCommands(() => memory, () => 100, undefined, () => ({
             world: worldOf([aRoom('W11S14').withTick(100).withRcl(8).build()]), directives: Object.values(memory.directives), intel: memory.intel,
-            bases: [{ roomName: 'W11S14', energyCapacity: 12900, staticMining: true, rcl: 8, storageEnergy, underAttack: false }],
+            bases: [{ roomName: 'W11S14', energyCapacity: 12900, staticMining: true, rcl: 8, storageEnergy, underAttack: false, highways: memory.bases_v3['W11S14'].highways }],
         }));
         return { memory, cmd };
     }

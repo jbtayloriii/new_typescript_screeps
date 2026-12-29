@@ -79,7 +79,7 @@ if (directiveId) {
 to = Math.min(to, now);
 
 // The creeps to follow: the directive's tasks, else the base's squad or claim creeps.
-const taskType = { attack: 'squad', defend: 'squad', escort: 'squad', claim: 'claim' }[kind];
+const taskType = { attack: 'squad', defend: 'squad', escort: 'squad', claim: 'claim', powerHarvest: 'powerHarvest' }[kind];
 const follows = tasks.length ? name => tasks.some(t => name.startsWith(`${t}_`))
   : base && taskType ? name => name.startsWith(`${base}_${taskType}_`)
     : taskType ? name => name.split('_')[1] === taskType

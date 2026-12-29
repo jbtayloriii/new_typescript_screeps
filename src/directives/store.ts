@@ -1,6 +1,6 @@
 import { Directive, DirectiveSpec, isEnded } from "./types";
 import { DirectiveChanges } from "./planning";
-import { claimPhaseEvent, directiveCreatedEvent, directiveEndedEvent, isJournaled, recordEvent } from "journal/journal";
+import { claimPhaseEvent, directiveCreatedEvent, directiveEndedEvent, isJournaled, powerBankBrokenEvent, recordEvent } from "journal/journal";
 
 /** Done directives are kept this long (for `cmd.list(true)`), cancelled ones longer (see below). */
 export const DONE_DIRECTIVE_TTL = 5000;
@@ -10,7 +10,8 @@ export const CANCELLED_DIRECTIVE_TTL = 50000;
 /**
  * Typed access to `Memory.directives`. Takes the Memory object so tests can pass a fake.
  *
- * Attack, defend, escort and claim directives being created or ended, and claims changing phase,
+ * Attack, defend, escort, claim and power harvest directives being created or ended, claims
+ * changing phase and power banks breaking
  * are recorded in the event journal (see journal/), whether the change came from the planner or
  * the console.
  */
@@ -55,6 +56,9 @@ export class DirectiveStore {
         this.memory.directives[id] = updated as unknown as Directive;
         if (tick !== undefined && existing.type === 'claim' && 'phase' in patch && patch.phase !== existing.phase) {
             recordEvent(this.memory, claimPhaseEvent(this.memory.directives[id], tick));
+        }
+        if (tick !== undefined && patch.harvestPhase === 'hauling' && existing.harvestPhase !== 'hauling') {
+            recordEvent(this.memory, powerBankBrokenEvent(this.memory.directives[id], tick));
         }
     }
 

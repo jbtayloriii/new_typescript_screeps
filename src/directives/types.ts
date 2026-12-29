@@ -98,6 +98,10 @@ export interface Directive {
     readonly brokenAt?: number;
     /** Power lying in the bank's room when last seen, once the bank has broken. */
     readonly loosePower?: number;
+    /** Power each hauler carried last tick, to notice when it's put in storage. */
+    readonly loads?: { readonly [creepName: string]: number };
+    /** Power put in storage so far. */
+    readonly powerHome?: number;
 }
 
 export type AttackPhase = 'scouting' | 'ready';

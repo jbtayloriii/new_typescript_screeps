@@ -1,6 +1,6 @@
 import { BaseReport, CreepReport, SpawningReport, SpawnQueueReport, TaskReport } from "base/base_report";
 import { WorkerState } from "tasks/behaviors";
-import { COLORS, Panel, PanelName, Row, VisualName } from "./types";
+import { ALL_PANELS, COLORS, Panel, PanelName, Row, VisualName } from "./types";
 
 /** CPU numbers, read by the caller from `Game.cpu` (not part of the pure report). */
 export interface CpuInfo {
@@ -145,6 +145,30 @@ export function economyPanel(report: BaseReport): Panel {
     };
 }
 
+/** Banks listed; the rest are summarized as "+N more". */
+const MAX_BANK_ROWS = 5;
+
+/** Power in stock and being processed, the harvest under way, and the banks in reach. */
+export function powerPanel(report: BaseReport): Panel {
+    const { processing, harvest, highwayRooms, banks } = report.power;
+    const rows: Row[] = [{ text: `Processing: ${processing ?? 'no power spawn'}` }];
+    rows.push(harvest
+        ? { text: `Harvest ${harvest.room} (${harvest.directiveId}): ${harvest.status}`, color: COLORS.good }
+        : { text: 'No harvest', color: COLORS.dim });
+    if (highwayRooms === undefined) {
+        rows.push({ text: 'not scouting highways', color: COLORS.dim });
+    } else {
+        rows.push({ text: `${highwayRooms} highway rooms in reach · ${banks.length} bank${banks.length === 1 ? '' : 's'}`, color: COLORS.dim });
+        rows.push(...banks.slice(0, MAX_BANK_ROWS).map(b => ({
+            text: `  ${pad(b.room, 7)} ${pad(`${b.power} power`, 11)} ${pad(`${b.travel}t away`, 9)} ${b.ticksLeft}t left${b.hits < POWER_BANK_HITS ? ` · ${Math.ceil(100 * b.hits / POWER_BANK_HITS)}% hits` : ''}`,
+        })));
+        if (banks.length > MAX_BANK_ROWS) {
+            rows.push({ text: `  +${banks.length - MAX_BANK_ROWS} more`, color: COLORS.dim });
+        }
+    }
+    return { title: 'Power', rows };
+}
+
 /** The panels to draw, in HUD order. */
 export function buildPanels(report: BaseReport, panels: readonly VisualName[], cpu?: CpuInfo): Panel[] {
     const builders: Record<PanelName, () => Panel> = {
@@ -152,6 +176,7 @@ export function buildPanels(report: BaseReport, panels: readonly VisualName[], c
         tasks: () => tasksPanel(report),
         spawn: () => spawnQueuePanel(report),
         economy: () => economyPanel(report),
+        power: () => powerPanel(report),
     };
-    return (['header', 'tasks', 'spawn', 'economy'] as const).filter(p => panels.includes(p)).map(p => builders[p]());
+    return ALL_PANELS.filter(p => panels.includes(p)).map(p => builders[p]());
 }

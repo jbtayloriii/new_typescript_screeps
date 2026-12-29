@@ -11,8 +11,8 @@ import { VISUALS_DURATION } from "visuals/settings";
 import { JournalEvent } from "journal/types";
 import { formatEvent } from "journal/journal";
 import { IntelMap, PowerBankIntel, RoomIntel } from "intel/types";
-import { assessHarvest, HarvestAssessment } from "highways/harvest";
-import { getMyStructures, powerIn } from "snapshot/queries";
+import { HarvestAssessment } from "highways/harvest";
+import { assessBank } from "./power_harvest_selection";
 import { knownPowerBanks } from "highways/highways";
 import { armedTowers, attackProfile } from "military/attack_profile";
 
@@ -66,12 +66,12 @@ export const HELP = `Directives (empire-level goals):
                                        RCL 8 with a power spawn or observer; sends a scout without one)
   cmd.highways(base?)                  the highway rooms in reach and the power banks seen there
   cmd.powerHarvest(room, { base?, check?, force? })  break the power bank in a highway room and bring
-                                       the power home. check: only show the plan; force: skip the
-                                       "not now" checks
+                                       the power home. Automatic at RCL 8 with a power spawn.
+                                       check: only show the plan; force: skip the "not now" checks
   cmd.list(includeEnded?)              list directives
   cmd.cancel(id)                       cancel a directive
   cmd.layout(room, 'off'?)             print a base's layout and warnings; show it in the room
-  cmd.journal(count?, room?)           the last journal events (attacks, defenses, claims), default 20
+  cmd.journal(count?, room?)           the last journal events (attacks, defenses, claims, power harvests), default 20
 Campaigns (planned attacks): cmd.campaign.help()
 Flags: yellow = remote mine, white = scout, purple = claim (spawn on the flag), orange = loot. Remove the flag to cancel.
 
@@ -288,36 +288,27 @@ export function createCommands(
             if (!getPlanInput) {
                 return 'cmd.powerHarvest needs the game world.';
             }
-            const { world, bases, intel, directives } = getPlanInput();
-            const pathFrom = (b: RoomName) => getMemory().bases_v3[b]?.highways?.paths[room];
+            const input = getPlanInput();
+            const { world, bases, intel, directives } = input;
             const base = opts.base !== undefined
                 ? bases.find(b => b.roomName === opts.base)
-                : [...bases].sort((a, b) => (pathFrom(a.roomName)?.ticks ?? 1e6) - (pathFrom(b.roomName)?.ticks ?? 1e6))[0];
+                : [...bases].sort((a, b) => (a.highways?.paths[room]?.ticks ?? 1e6) - (b.highways?.paths[room]?.ticks ?? 1e6))[0];
             if (!base) {
                 return opts.base !== undefined ? `Not a base: ${opts.base}` : 'No bases.';
             }
-            const running = directives.filter(d => d.type === 'powerHarvest' && !isEnded(d));
-            const existing = running.find(d => d.targetRoom === room);
+            const existing = directives.find(d => d.type === 'powerHarvest' && !isEnded(d) && d.targetRoom === room);
             if (existing) {
                 return `Already exists: ${formatDirective(existing)}`;
             }
             const bank = [...knownPowerBanks(intel, room, world.tick)].sort((a, b) => b.power - a.power)[0];
-            const path = pathFrom(base.roomName);
-            const home = world.getRoom(base.roomName);
-            const assessment = assessHarvest({
-                tick: world.tick, bank, path, terrain: world.getTerrain(room),
-                energyCapacity: base.energyCapacity, storageEnergy: base.storageEnergy, underAttack: base.underAttack,
-                powerStock: home ? getMyStructures(home, STRUCTURE_STORAGE).reduce((sum, s) => sum + powerIn(s), 0) : 0,
-                harvesting: running.some(d => d.baseRoomName === base.roomName),
-                hostilesLastSeen: intel[room]?.hostilesLastSeen,
-            });
+            const assessment = assessBank(room, bank, base, input);
             const plan = formatHarvest(room, base.roomName, bank, assessment);
             if (opts.check || assessment.blocker || (assessment.holds.length > 0 && !opts.force)) {
                 return plan;
             }
             // Its own copy of the path, so the harvest doesn't depend on scouting going on.
             const created = store().add({ type: 'powerHarvest', targetRoom: room, source: 'manual', baseRoomName: base.roomName,
-                bank, highway: path, ...(opts.force ? { force: true } : {}) }, getTick());
+                bank, highway: base.highways?.paths[room], ...(opts.force ? { force: true } : {}) }, getTick());
             return `Created ${formatDirective(created)}\n${plan}`;
         },
 

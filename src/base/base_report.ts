@@ -9,7 +9,7 @@ import { isRemoteThreatened } from "tasks/remote_mine_task";
 import { lootDanger, lootLeft } from "tasks/loot_task";
 import { staleNeighbors } from "tasks/scout_task";
 import { currentSquadState } from "military/squad_task";
-import { EconomySummary, SpawnRequest, TaskContext, TaskMemory, TaskType } from "tasks/types";
+import { EconomySummary, PowerHarvestTaskMemory, SpawnRequest, TaskContext, TaskMemory, TaskType } from "tasks/types";
 
 /**
  * A plain-data summary of one base's tick, for the HUD (see `visuals/`). Built from what the base
@@ -30,6 +30,17 @@ export interface BaseReport {
     /** Creeps the spawns are spawning now, most nearly done first. */
     readonly spawning: readonly SpawningReport[];
     readonly spawns: { readonly total: number; readonly busy: number };
+    readonly power: PowerReport;
+}
+
+export interface PowerReport {
+    /** The power in stock and what processing is waiting for, if the base has a task for it. */
+    readonly processing?: string;
+    readonly harvest?: { readonly room: RoomName; readonly directiveId: string; readonly status: string };
+    /** Highway rooms in reach, if the base scouts them. */
+    readonly highwayRooms?: number;
+    /** Power banks known in them, closest first. */
+    readonly banks: readonly { readonly room: RoomName; readonly power: number; readonly hits: number; readonly travel: number; readonly ticksLeft: number }[];
 }
 
 export interface CreepReport {
@@ -147,6 +158,22 @@ export function buildBaseReport(input: BaseReportInput): BaseReport {
                 };
             }),
         spawns: { total: spawns.length, busy: spawns.filter(s => s.spawning).length },
+        power: powerReport(input),
+    };
+}
+
+function powerReport({ home, tasks, contextFor }: BaseReportInput): PowerReport {
+    const processing = tasks.find(t => t.type === 'processPower');
+    const harvest = tasks.find((t): t is PowerHarvestTaskMemory => t.type === 'powerHarvest');
+    const scouting = tasks.find(t => t.type === 'highwayScout');
+    const ctx = scouting && contextFor(scouting);
+    const paths = Object.entries(ctx?.baseMemory.highways?.paths ?? {}).sort(([, a], [, b]) => a.ticks - b.ticks);
+    return {
+        processing: processing && processPowerStatus(contextFor(processing)),
+        harvest: harvest && { room: harvest.targetRoom, directiveId: harvest.directiveId, status: harvestStatus(harvest, contextFor(harvest)) ?? 'starting' },
+        highwayRooms: ctx && paths.length,
+        banks: ctx ? paths.flatMap(([room, path]) => knownPowerBanks(ctx.intel, room, home.tick)
+            .map(b => ({ room, power: b.power, hits: b.hits, travel: path.ticks, ticksLeft: b.decaysAt - home.tick }))) : [],
     };
 }
 

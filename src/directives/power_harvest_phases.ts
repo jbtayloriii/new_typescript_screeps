@@ -72,17 +72,44 @@ export function planHarvestPhase(d: Directive, world: WorldSnapshot): HarvestPha
     if (loose !== d.loosePower) {
         patch.loosePower = loose;
     }
-    const carrying = world.myCreeps.some(c => c.memory.role === 'powerHauler' && c.memory.baseRoomName === d.baseRoomName && powerIn(c) > 0);
-    if (!carrying) {
+    const { loads, powerHome } = countLoads(d, world);
+    if (JSON.stringify(loads) !== JSON.stringify(d.loads ?? {})) {
+        patch.loads = loads;
+    }
+    if (powerHome !== (d.powerHome ?? 0)) {
+        patch.powerHome = powerHome;
+    }
+    if (Object.keys(loads).length === 0) {
+        const home = `${powerHome} of ${d.bank.power} power brought home`;
         if (loose < LOOSE_POWER_MIN) {
-            return { patch, end: { status: 'done', reason: 'no power left to haul' } };
+            return { patch, end: { status: 'done', reason: home } };
         }
         if (harvestDanger(d, room)) {
-            return { patch, end: { status: 'cancelled', reason: `fighters near the power (${loose} left)` } };
+            return { patch, end: { status: 'cancelled', reason: `fighters near the power: ${home}` } };
         }
         if (world.tick - (d.brokenAt ?? d.createdAt) > HAULING_TIMEOUT) {
-            return { patch, end: { status: 'done', reason: `gave up with ${loose} power left` } };
+            return { patch, end: { status: 'done', reason: `gave up with ${loose} power left: ${home}` } };
         }
     }
     return { patch };
+}
+
+/**
+ * What each hauler carries now, and the power brought home so far: haulers only ever unload into
+ * storage, so whatever a living one no longer carries got there. A dead one's load is lost.
+ */
+function countLoads(d: Directive, world: WorldSnapshot): { loads: { [creepName: string]: number }, powerHome: number } {
+    const loads: { [creepName: string]: number } = {};
+    let powerHome = d.powerHome ?? 0;
+    for (const creep of world.myCreeps) {
+        if (creep.memory.role !== 'powerHauler' || creep.memory.baseRoomName !== d.baseRoomName) {
+            continue;
+        }
+        const power = powerIn(creep);
+        powerHome += Math.max(0, (d.loads?.[creep.name] ?? 0) - power);
+        if (power > 0) {
+            loads[creep.name] = power;
+        }
+    }
+    return { loads, powerHome };
 }

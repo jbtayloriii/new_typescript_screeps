@@ -42,6 +42,21 @@ describe('DirectiveStore', () => {
         expect(store.all().map(x => x.type)).toEqual(['scout', 'claim']);
     });
 
+    test('journals a power harvest: started, the bank broken (once), ended', () => {
+        const memory = createTestMemory();
+        const store = new DirectiveStore(memory);
+        const d = store.add({ type: 'powerHarvest', targetRoom: 'W10S14', source: 'auto', baseRoomName: 'W11S14', reason: '3000 power, 90 ticks away' }, 10);
+        store.update(d.id, { harvestPhase: 'hauling', loosePower: 3000 }, 1700);
+        store.update(d.id, { loosePower: 1700 }, 1701);
+        store.end(d.id, 'done', '2950 of 3000 power brought home', 1900);
+        const common = { room: 'W10S14', directive: d.id, base: 'W11S14' };
+        expect(memory.journal.pending).toEqual([
+            { tick: 10, kind: 'directiveCreated', ...common, note: 'powerHarvest (auto) - 3000 power, 90 ticks away' },
+            { tick: 1700, kind: 'powerBankBroken', ...common, note: '3000 power, 1690 ticks after the start' },
+            { tick: 1900, kind: 'directiveEnded', ...common, note: 'powerHarvest done: 2950 of 3000 power brought home' },
+        ]);
+    });
+
     test('journals attack, defend, escort and claim directives starting and ending, and claim phases', () => {
         const memory = createTestMemory();
         const store = new DirectiveStore(memory);
