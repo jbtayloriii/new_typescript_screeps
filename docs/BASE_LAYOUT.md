@@ -217,9 +217,7 @@ export const NOT_YET_BUILT: ReadonlySet<BuildableStructureConstant> = new Set([
     STRUCTURE_LAB,         // until reactions or boosts
     STRUCTURE_TERMINAL,    // until terminal/market code
     STRUCTURE_FACTORY,
-    STRUCTURE_POWER_SPAWN,
     STRUCTURE_NUKER,
-    STRUCTURE_OBSERVER,
 ]);
 ```
 

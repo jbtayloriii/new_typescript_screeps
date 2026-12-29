@@ -1,6 +1,7 @@
 # Power harvesting — design
 
-Status: step 1 (resources in snapshots, new intents) is done; the rest is design.
+Status: step 1 (resources in snapshots, new intents) is done and RCL 8 bases build the power spawn
+and observer; the rest is design.
 
 ## Goals
 
@@ -35,8 +36,8 @@ and full-speed processing uses 50, so one bank at a time is plenty.
 
 - The layout plans the power spawn (core ring, or the spawn stamp if a nuker is already in the
   ring) and the observer (spawn stamp).
-- `NOT_YET_BUILT` ([base/construction.ts](../src/base/construction.ts)) keeps both from being
-  built, so nothing here can start until they come off that list.
+- RCL 8 bases build both (they're off `NOT_YET_BUILT` in
+  [base/construction.ts](../src/base/construction.ts)), but nothing uses them yet.
 - Snapshots carry `resources` (anything besides energy) on structures, creeps, ruins and
   tombstones, and `powerBank` (`power`, `ticksToDecay`) on banks.
 - `processPower` and `observeRoom` intents. `withdraw`, `transfer` and `pickup` already take any
@@ -140,8 +141,8 @@ by directive.
 ## Suggested order
 
 1. **Resources in snapshots and new intents.** No behavior change. ✅
-2. **Processing**: the operator, the throttle, and the power spawn off `NOT_YET_BUILT`. Every RCL 8
-   base will then spend 100,000 energy building one.
+2. **Processing**: the operator and the throttle. The power spawn is already off `NOT_YET_BUILT`, so
+   every RCL 8 base spends 100,000 energy building one.
 3. **Highway scouting**: paths, bank intel, the observer. Watch real banks before spending on them.
 4. **Harvesting** from the console: `cmd.powerHarvest(room)`.
 5. **Automation**: automatic `powerHarvest` directives, journal events, a `power` HUD panel.

@@ -106,7 +106,7 @@ describe('planConstruction', () => {
         };
         const room = aRoom().withRcl(8).withTick(5000).build();
         expect(planConstruction(room, baseMemory({ baseLayout: layout })).intents.map(i => i.structureType))
-            .toEqual([STRUCTURE_TOWER, STRUCTURE_LINK]);
+            .toEqual([STRUCTURE_TOWER, STRUCTURE_LINK, STRUCTURE_OBSERVER, STRUCTURE_POWER_SPAWN]);
         expect(NOT_YET_BUILT.has(STRUCTURE_LINK)).toBe(false);
     });
 });
