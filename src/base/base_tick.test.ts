@@ -67,6 +67,13 @@ describe('decideBaseIntents', () => {
         expect(spawn).toMatchObject({ memory: { taskName: 'h' } });
     });
 
+    test('an orphan carrying power unloads it before getting other work', () => {
+        const i = input(aRoom().withSpawn(10, 10).withStructure(STRUCTURE_STORAGE, 12, 12, { id: 'st' as Id<Structure>, store: energy(0, 1000) })
+            .withMyCreep('hauler', 13, 13, { ...member('gone'), resources: { [RESOURCE_POWER]: 50 } }), []);
+        expect(decideBaseIntents(i).intents.filter(x => 'creepName' in x && x.creepName === 'hauler'))
+            .toEqual([{ kind: 'transfer', creepName: 'hauler', targetId: 'st', resource: RESOURCE_POWER }]);
+    });
+
     test('recycles orphans no task can use', () => {
         const i = input(aRoom().withSpawn(10, 10).withMyCreep('scout', 11, 11, { ...member('gone'), activeParts: { [MOVE]: 1 } }), []);
         expect(decideBaseIntents(i).intents).toContainEqual({ kind: 'recycle', spawnId: i.home.structures[0].id, creepName: 'scout' });

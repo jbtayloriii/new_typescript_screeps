@@ -1,3 +1,4 @@
+import { actOrApproach } from "intents/helpers";
 import { Intent } from "intents/types";
 import { findClosestByRange, getMyStructures, getRange } from "snapshot/queries";
 import { MyCreepSnapshot, RoomSnapshot } from "snapshot/types";
@@ -105,15 +106,32 @@ export function assignOrphans(
 
 /** The memory change that moves a creep to a task, resetting its state for the new task. */
 export function assignmentPatch(taskName: string): Partial<CreepMemory> {
-    return { taskName, state: undefined, targetId: undefined, role: undefined, targetRoom: undefined, campaign: undefined, unit: undefined, slot: undefined };
+    return { taskName, state: undefined, targetId: undefined, role: undefined, targetRoom: undefined, campaign: undefined, unit: undefined, slot: undefined, pair: undefined };
 }
 
-/** Walks the creep to the closest spawn in its base and recycles it there. */
+/**
+ * Brings an orphan's cargo besides energy (e.g. power) to the base's storage, before it's given
+ * other work or recycled. Null if it has none, or there's no storage to take it.
+ */
+export function decideUnload(creep: MyCreepSnapshot, home: RoomSnapshot): Intent[] | null {
+    const [resource] = Object.keys(creep.resources ?? {}) as ResourceConstant[];
+    const storage = getMyStructures(home, STRUCTURE_STORAGE)[0];
+    if (!resource || !storage || (storage.store?.freeCapacity ?? 0) === 0) {
+        return null;
+    }
+    return [actOrApproach(creep.pos, storage.pos, {
+        kind: 'transfer', creepName: creep.name, targetId: storage.id as Id<StructureStorage>, resource,
+    })];
+}
+
+/** Walks the creep to the closest spawn in its base, from any room, and recycles it there. */
 export function decideRecycle(creep: MyCreepSnapshot, home: RoomSnapshot): Intent[] {
     if (creep.spawning) {
         return [];
     }
-    const spawn = findClosestByRange(creep.pos, getMyStructures(home, STRUCTURE_SPAWN));
+    const spawns = getMyStructures(home, STRUCTURE_SPAWN);
+    // From another room no spawn is in range of the search: any will do.
+    const spawn = findClosestByRange(creep.pos, spawns) ?? spawns[0];
     if (!spawn) {
         return [];
     }

@@ -7,6 +7,7 @@ import { haulTask } from "./haul_task";
 import { highwayScoutTask } from "./highway_scout_task";
 import { lootTask } from "./loot_task";
 import { mineTask } from "./mine_task";
+import { powerHarvestTask } from "./power_harvest_task";
 import { processPowerTask } from "./process_power_task";
 import { remoteMineTask } from "./remote_mine_task";
 import { repairTask } from "./repair_task";
@@ -32,6 +33,7 @@ const TASK_DEFINITIONS: TaskDefinitions = {
     campaign: campaignTask,
     highwayScout: highwayScoutTask,
     processPower: processPowerTask,
+    powerHarvest: powerHarvestTask,
 };
 
 /** Returns the definition for a task, or undefined for an unknown type (e.g. from old Memory). */

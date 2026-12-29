@@ -420,3 +420,25 @@ describe('planDirectives: highway scouting', () => {
             .toEqual([{ id: 'd0', status: 'done', reason: 'base lost' }]);
     });
 });
+
+describe('planDirectives: power harvests', () => {
+    const harvest = directive({
+        type: 'powerHarvest', targetRoom: 'W0N1', source: 'manual', status: 'active', baseRoomName: 'W1N1',
+        bank: { id: 'b' as Id<Structure>, x: 25, y: 25, power: 3000, hits: 2000000, decaysAt: 5000, openSpots: 8 },
+        highway: { ticks: 60, exits: [{ x: 49, y: 20, roomName: 'W1N1' }] },
+    });
+
+    test('runs the phases: stations on the first tick, then an alert when the bank breaks', () => {
+        const { update } = planDirectives(input({ directives: [harvest] }));
+        expect(update).toHaveLength(1);
+        expect(update[0].patch.stations).toHaveLength(3);
+        const world = worldOf([aRoom('W1N1').withRcl(8).build(), aRoom('W0N1').withRuin(25, 25, 0, { resources: { [RESOURCE_POWER]: 3000 } }).build()]);
+        const broken = planDirectives(input({ world, directives: [harvest] }));
+        expect(broken.update[0].patch).toMatchObject({ harvestPhase: 'hauling', loosePower: 3000 });
+        expect(broken.alerts).toHaveLength(1);
+    });
+
+    test('ends with its base', () => {
+        expect(planDirectives(input({ bases: [], directives: [harvest] })).end).toEqual([{ id: harvest.id, status: 'done', reason: 'base lost' }]);
+    });
+});

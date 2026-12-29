@@ -1,3 +1,4 @@
+import type { PowerBankIntel } from "intel/types";
 import type { ClaimEvaluation } from "./spawn_position";
 
 /**
@@ -8,7 +9,7 @@ import type { ClaimEvaluation } from "./spawn_position";
  * Saved in `Memory.directives[id]`.
  */
 
-export type DirectiveType = 'remoteMine' | 'scout' | 'claim' | 'loot' | 'attack' | 'defend' | 'escort' | 'highwayScout';
+export type DirectiveType = 'remoteMine' | 'scout' | 'claim' | 'loot' | 'attack' | 'defend' | 'escort' | 'highwayScout' | 'powerHarvest';
 
 /** Directive types run by a combat squad (see `military/`). */
 export type MilitaryDirectiveType = 'attack' | 'defend' | 'escort';
@@ -83,6 +84,20 @@ export interface Directive {
     readonly spawnProgressAt?: number;
     /** Tick the claim was reported stalled (cleared when progress resumes). */
     readonly stalledAt?: number;
+
+    // Power harvests (see docs/POWER.md and directives/power_harvest_phases.ts):
+    /** The bank, with its hits as last seen. */
+    readonly bank?: PowerBankIntel;
+    /** The path to the bank's room, as it was when the harvest started. */
+    readonly highway?: HighwayPath;
+    /** Where each attacker and healer pair stands. */
+    readonly stations?: readonly HarvestStation[];
+    /** Missing means breaking. */
+    readonly harvestPhase?: 'breaking' | 'hauling';
+    /** Tick the bank broke. */
+    readonly brokenAt?: number;
+    /** Power lying in the bank's room when last seen, once the bank has broken. */
+    readonly loosePower?: number;
 }
 
 export type AttackPhase = 'scouting' | 'ready';
@@ -99,7 +114,7 @@ export interface ThreatParts {
 
 /** What's needed to create a directive; the rest is filled in when it is saved. */
 export type DirectiveSpec = Pick<Directive, 'type' | 'targetRoom' | 'source'>
-    & Partial<Pick<Directive, 'baseRoomName' | 'flagName' | 'spawnPos' | 'size' | 'escortedId' | 'lastThreatAt' | 'reason' | 'threat' | 'force'>>;
+    & Partial<Pick<Directive, 'baseRoomName' | 'flagName' | 'spawnPos' | 'size' | 'escortedId' | 'lastThreatAt' | 'reason' | 'threat' | 'force' | 'bank' | 'highway'>>;
 
 export type DirectiveMap = { readonly [id: string]: Directive };
 

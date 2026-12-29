@@ -10,6 +10,7 @@ import { WorldSnapshot } from "snapshot/world";
 import { chooseNewRemoteRooms, remoteBlocker } from "tasks/remote_selection";
 import { roomLinearDistance } from "utils/room_names";
 import { parseFlag } from "./flags";
+import { planHarvestPhase } from "./power_harvest_phases";
 import { INCUBATION_DONE_RCL, planClaimPhase } from "./claim_phases";
 import { getMyStructures } from "snapshot/queries";
 import { Directive, DirectiveSpec, isEnded, isMilitary, ThreatParts } from "./types";
@@ -91,6 +92,7 @@ export function autoDefendSize(room: { hostileCombatCreeps: number, invaderCores
  * 4. Claims move through their phases (scouting → evaluating → claiming → building; see
  *    `claim_phases.ts`), which can cancel or hold them. Attacks scout first while the target's
  *    intel is too old to plan from (see `attackPhasePatch`).
+ *    Power harvests go from breaking the bank to hauling (see `power_harvest_phases.ts`).
  * 5. Automatic remote mining: each static base gets remote rooms up to its limit.
  * 6. Automatic defense: a remote room (or a claim target, once claiming) with NPC invaders
  *    (creeps or a core) gets a defend directive from its base. Player hostiles in remotes are left to manual orders (`cmd.defend`), since
@@ -200,6 +202,18 @@ export function planDirectives(input: DirectivePlanInput): DirectiveChanges {
                 update.push({ id: d.id, patch: result.patch });
             }
             alerts.push(...(result.alerts ?? []));
+        }
+        if (d.type === 'powerHarvest' && d.status === 'active') {
+            const result = planHarvestPhase(d, world);
+            if (Object.keys(result.patch).length > 0) {
+                update.push({ id: d.id, patch: result.patch });
+            }
+            if (result.end) {
+                end.push({ id: d.id, ...result.end });
+                ending.add(d.id);
+                alerts.push(`[${d.targetRoom}] power harvest ${d.id} ${result.end.status}: ${result.end.reason}`);
+            }
+            if (result.alert) alerts.push(result.alert);
         }
     }
 
@@ -353,6 +367,9 @@ function finishedReason(d: Directive, input: DirectivePlanInput): string | null 
     switch (d.type) {
         case 'scout':
             return room && room.lastSeen >= d.createdAt ? 'scouted' : null;
+        case 'powerHarvest':
+            // The rest is up to `planHarvestPhase`.
+            return input.bases.some(b => b.roomName === d.baseRoomName) ? null : 'base lost';
         case 'highwayScout': {
             if (!input.bases.some(b => b.roomName === d.targetRoom)) {
                 return 'base lost';

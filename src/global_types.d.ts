@@ -119,7 +119,8 @@ declare global {
     spot?: Coordinate;
 
     /** The creep's job within a task with several kinds of creeps (e.g. remote mining). */
-    role?: 'miner' | 'hauler' | 'claimer' | 'pioneer' | 'reserver' | 'scout' | 'melee' | 'ranged' | 'healer' | 'dismantler' | 'overflowUpgrader';
+    role?: 'miner' | 'hauler' | 'claimer' | 'pioneer' | 'reserver' | 'scout' | 'melee' | 'ranged' | 'healer' | 'dismantler' | 'overflowUpgrader'
+      | 'powerAttacker' | 'powerHealer' | 'powerHauler';
 
     /** The room the creep is heading to, for tasks that move between rooms. */
     targetRoom?: RoomName;
@@ -129,6 +130,9 @@ declare global {
      * base (unlike the fields above), so the parent base can count its helpers there.
      */
     helperFor?: string;
+
+    /** Power harvest attackers and healers: the pair they belong to. */
+    pair?: number;
 
     /** Squad members: set once the creep has reached the squad's target room (see journal/). */
     arrived?: boolean;
@@ -155,6 +159,14 @@ declare global {
     ticks: number;
     /** The tile to leave each room by, from the base to the room before the highway room. */
     exits: { x: number; y: number; roomName: RoomName }[];
+  }
+
+  /** Where an attacker and healer pair stands at a power bank (see highways/harvest.ts). */
+  interface HarvestStation {
+    attacker: Coordinate;
+    healer: Coordinate;
+    /** Ticks to walk there from where the path comes into the room. */
+    ticks: number;
   }
 
   /** A road route, compactly: per room, tile indexes (y * 50 + x). */

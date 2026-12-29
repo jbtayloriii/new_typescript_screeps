@@ -1,4 +1,5 @@
 import { knownPowerBanks } from "highways/highways";
+import { harvestStatus } from "tasks/power_harvest_task";
 import { processPowerStatus } from "tasks/process_power_task";
 import { MyCreepSnapshot, RoomSnapshot } from "snapshot/types";
 import { SpawnPlan, SpawnQueueStatus } from "spawning/plan_spawns";
@@ -186,6 +187,8 @@ function taskDetail(
             const stale = staleNeighbors(input.contextFor(task)).length;
             return stale === 0 ? 'neighbors fresh' : `${stale} to scout`;
         }
+        case 'powerHarvest':
+            return harvestStatus(task, input.contextFor(task));
         case 'processPower':
             return processPowerStatus(input.contextFor(task));
         case 'highwayScout': {

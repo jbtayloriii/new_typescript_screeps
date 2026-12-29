@@ -58,6 +58,7 @@ The empire is split into these pieces:
   | `scout` (routine, from RCL 2) | one `[MOVE]`, only while a nearby room's intel is stale | visit rooms within 2 exits whose intel is missing or old, closest first |
   | `processPower` (RCL 8 with a power spawn and a storage) | one operator (16 `CARRY`, 1 `MOVE`), only with power in storage and 100k energy | carry power and energy from storage to the power spawn, standing between them; stop below 60k energy. The power spawn processes whatever it holds |
   | `highwayScout` (per highwayScout directive) | one `[MOVE]` scout, only without an observer | see the highway rooms in reach regularly, to find power banks; see "Highway scouting" below |
+  | `powerHarvest` (per powerHarvest directive) | up to three pairs of an attacker and a healer, replaced only while the bank needs it, then a hauler per 1,250 power | break the power bank and bring its power to storage; see "Power harvesting" below |
   | `scout` (per scout directive) | one `[MOVE]` | go to the directive's room until it's been seen |
   | `remoteMine` (one per remote mine directive) | a miner per source, haulers, and (from 1300 capacity) a reserver | mine the remote room's sources and haul the energy home; see "Remote mining" below |
   | `claim` (one per claim directive) | a claimer, then 2 pioneers | claim the controller (clearing someone else's reservation first), then build the first spawn |
@@ -139,6 +140,14 @@ The empire is split into these pieces:
   for longest (each at most every 100 ticks), or sends a scout along the paths until there is one.
   Power banks seen in any room are kept in its intel. `cmd.highways()` shows the rooms and banks.
 
+- **Power harvesting** ([highways/harvest.ts](highways/harvest.ts),
+  [directives/power_harvest_phases.ts](directives/power_harvest_phases.ts), design in
+  [docs/POWER.md](../docs/POWER.md)): `cmd.powerHarvest(room)` breaks a known power bank. It first
+  checks the bank's power and time left and the base's energy; `{ check: true }` only shows the plan,
+  `{ force: true }` skips the checks that aren't about whether it's possible. Pairs work at fixed
+  stations around the bank, everyone follows the highway path saved on the directive, and the
+  directive goes from breaking to hauling to done. Fighters near the bank cancel it.
+
 - **Event journal** ([journal/](journal/)): major events (attack, defend, escort and claim
   directives starting and ending, claim phases, squads moving out, retreating and arriving,
   safe modes, structures lost while defending a base) are kept in memory segment 90, so scripts
@@ -158,7 +167,7 @@ The empire is split into these pieces:
   - **Console**: `cmd.remoteMine(room)`, `cmd.scout(room)`, `cmd.claim(room, { x, y, force })`,
     `cmd.evaluate(room, { x, y })` (a claim dry run),
     `cmd.attack(room, { size })`, `cmd.defend(room, { size })`, `cmd.escort(id, { size })`,
-    `cmd.highwayScout(base)`, `cmd.highways()`, `cmd.list()`, `cmd.cancel(id)` and `cmd.help()` ([directives/commands.ts](directives/commands.ts)).
+    `cmd.highwayScout(base)`, `cmd.highways()`, `cmd.powerHarvest(room, { check, force })`, `cmd.list()`, `cmd.cancel(id)` and `cmd.help()` ([directives/commands.ts](directives/commands.ts)).
     Each room command takes an optional `{ base }`; otherwise the closest suitable base takes it.
   - **Flags**: yellow = remote mine, white = scout, purple = claim (the first spawn goes on the
     flag). Removing the flag cancels the directive, and the flag is removed when it's done.
@@ -433,7 +442,7 @@ in Memory must survive `JSON.stringify` (no `Map`, `Set` or class instances).
 - `nextTaskId`: counter for unique task names.
 - `creeps[name]`: `taskName` (its task), `baseRoomName` (its base), and task state: `state`
   (gathering/working), `targetId` (what it's currently working on), `role` (miner/hauler, for
-  remote mining), `targetRoom` (for scouts) and `arrived` (squad members that reached the target room).
+  remote mining; attacker/healer/hauler, for power), `pair` (which power harvest pair it's in), `targetRoom` (for scouts) and `arrived` (squad members that reached the target room).
 - `intel[roomName]`: what we know about rooms we've seen (see [intel/types.ts](intel/types.ts)),
   including Invader cores, hostile structures, power banks and who owns the hostile creeps.
 - `visuals[roomName]`: rooms with the HUD on: `{ panels, until }`.

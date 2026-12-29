@@ -216,3 +216,42 @@ describe('highway commands', () => {
         ].join('\n'));
     });
 });
+
+describe('cmd.powerHarvest', () => {
+    function harvestSetup(storageEnergy = 300000) {
+        const memory = createTestMemory();
+        memory.bases_v3['W11S14'] = { currentControllerLevelPlan: 8, lastBaseLayoutPlanTick: 0, initialSpawn: '10_10', baseLayout: {},
+            highways: { plannedAt: 1, queue: [], paths: { W10S14: { ticks: 60, exits: [{ x: 49, y: 20, roomName: 'W11S14' }] } } } };
+        memory.intel = { W10S14: { lastSeen: 90, sources: [], keeperLairs: 0, hostileCombatCreeps: 0, powerBanks: [
+            { id: 'b' as Id<Structure>, x: 25, y: 25, power: 3200, hits: 2000000, decaysAt: 4900, openSpots: 8 },
+        ] } };
+        const cmd = createCommands(() => memory, () => 100, undefined, () => ({
+            world: worldOf([aRoom('W11S14').withTick(100).withRcl(8).build()]), directives: Object.values(memory.directives), intel: memory.intel,
+            bases: [{ roomName: 'W11S14', energyCapacity: 12900, staticMining: true, rcl: 8, storageEnergy, underAttack: false }],
+        }));
+        return { memory, cmd };
+    }
+
+    test('check only shows the plan; without it the harvest starts, once', () => {
+        const { memory, cmd } = harvestSetup();
+        const check = cmd.powerHarvest('W10S14', { check: true });
+        expect(check).toContain('bank 3200 power');
+        expect(check).toContain('3 pairs + 3 haulers');
+        expect(check).toMatch(/ok$/);
+        expect(memory.directives).toEqual({});
+
+        expect(cmd.powerHarvest('W10S14')).toContain('Created d0 powerHarvest W10S14 [active] from W11S14');
+        expect(memory.directives.d0).toMatchObject({ bank: { power: 3200 }, highway: { ticks: 60 } });
+        expect(cmd.powerHarvest('W10S14')).toContain('Already exists');
+        expect(cmd.list()).toContain('breaking, 3200 power, 100% hits left');
+    });
+
+    test('holds back when it is a bad idea, unless forced, and refuses the impossible', () => {
+        const { memory, cmd } = harvestSetup(5000);
+        expect(cmd.powerHarvest('W10S14')).toContain('not now (force skips): storage has 5000');
+        expect(memory.directives).toEqual({});
+        expect(cmd.powerHarvest('W10S14', { force: true })).toContain('Created');
+        expect(cmd.powerHarvest('W10S15', { force: true })).toContain("can't harvest: no power bank");
+        expect(cmd.powerHarvest('W10S14', { base: 'W1N1' })).toBe('Not a base: W1N1');
+    });
+});

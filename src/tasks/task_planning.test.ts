@@ -135,6 +135,15 @@ describe('planTasks', () => {
         expect(planTasks(input(aRoom().withRcl(1), [stale])).remove).toContain('hs');
     });
 
+    test('a power harvest directive gets its task, dropped when the directive ends', () => {
+        const d: Directive = { id: 'd7', type: 'powerHarvest', targetRoom: 'W0N1', source: 'manual', status: 'active', createdAt: 1, baseRoomName: 'W1N1' };
+        const wanted = { type: 'powerHarvest', targetRoom: 'W0N1', directiveId: 'd7' };
+        expect(planTasks(input(aRoom().withRcl(1), [], { directives: [d] })).create).toContainEqual(wanted);
+        const existing: TaskMemory = { name: 'ph', roomName: 'W1N1', type: 'powerHarvest', targetRoom: 'W0N1', directiveId: 'd7' };
+        expect(planTasks(input(aRoom().withRcl(1), [existing], { directives: [d] })).create).not.toContainEqual(wanted);
+        expect(planTasks(input(aRoom().withRcl(1), [existing])).remove).toContain('ph');
+    });
+
     test('military directives get a squad task with their mission', () => {
         const attack: Directive = { id: 'd5', type: 'attack', targetRoom: 'W3N3', source: 'manual', status: 'active', createdAt: 1, baseRoomName: 'W1N1' };
         expect(planTasks(input(aRoom().withRcl(1), [], { directives: [attack] })).create)

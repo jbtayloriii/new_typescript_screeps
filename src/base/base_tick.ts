@@ -8,7 +8,7 @@ import { MyCreepSnapshot, RoomSnapshot } from "snapshot/types";
 import { WorldSnapshot } from "snapshot/world";
 import { planSpawnQueue } from "spawning/plan_spawns";
 import { BaseReport, buildBaseReport } from "./base_report";
-import { assignOrphans, decideRecycle, groupCreepsByTask } from "tasks/creep_assignment";
+import { assignOrphans, decideRecycle, decideUnload, groupCreepsByTask } from "tasks/creep_assignment";
 import { computeEconomy } from "tasks/economy";
 import { getTaskDefinition } from "tasks/registry";
 import { planTasks, TaskChanges } from "tasks/task_planning";
@@ -86,7 +86,7 @@ export interface BaseTickPlan {
 
 /**
  * Decides everything the base does this tick, in order:
- * 1. Assign orphaned creeps to tasks (or recycle them).
+ * 1. Assign orphaned creeps to tasks (or recycle them), once they've put any power in storage.
  * 2. Spawn creeps for the highest-priority open requests.
  * 3. Each task directs its creeps.
  * 4. Safe mode if the base is overrun; towers defend, heal and repair; links send energy to the controller.
@@ -120,7 +120,15 @@ export function decideBaseIntents(input: BaseTickInput, opts: { report?: boolean
         byTaskWithJoined.get(taskName)?.push({ ...creep, memory: { ...creep.memory, taskName } });
         intents.push({ kind: 'setCreepMemory', creepName: creep.name, patch: { taskName } });
     }
-    const orphans = grouped.orphans.filter(c => !joining.includes(c));
+    const orphans: MyCreepSnapshot[] = [];
+    for (const creep of grouped.orphans.filter(c => !joining.includes(c))) {
+        const unload = creep.spawning ? null : decideUnload(creep, home);
+        if (unload) {
+            intents.push(...unload);
+        } else {
+            orphans.push(creep);
+        }
+    }
     const resolved = assignOrphans(orphans, byTaskWithJoined, requestsFor, fallback);
     for (const { creep, patch } of resolved.assignments) {
         intents.push({ kind: 'setCreepMemory', creepName: creep.name, patch });

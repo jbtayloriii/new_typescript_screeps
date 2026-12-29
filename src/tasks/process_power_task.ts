@@ -1,5 +1,5 @@
 import { Intent } from "intents/types";
-import { getMyStructures, getRange } from "snapshot/queries";
+import { getMyStructures, getRange, powerIn } from "snapshot/queries";
 import { MyCreepSnapshot, Pos, RoomSnapshot, StructureSnapshot } from "snapshot/types";
 import { myStorage } from "./fill_task";
 import { BodyPattern, ProcessPowerTaskMemory, TaskContext, TaskDefinition } from "./types";
@@ -29,10 +29,6 @@ export const enum OperatorState {
 /** The base's power spawn, if it can be used (it needs RCL 8). */
 export function workingPowerSpawn(home: RoomSnapshot): StructureSnapshot | undefined {
     return (home.controller?.level ?? 0) >= 8 ? getMyStructures(home, STRUCTURE_POWER_SPAWN)[0] : undefined;
-}
-
-export function powerIn(holder: { readonly resources?: StructureSnapshot['resources'] } | undefined): number {
-    return holder?.resources?.[RESOURCE_POWER] ?? 0;
 }
 
 /**

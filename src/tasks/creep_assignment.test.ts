@@ -1,5 +1,5 @@
 import { describe, expect, test } from '@jest/globals';
-import { assignOrphans, canFillRequest, decideRecycle, groupCreepsByTask } from './creep_assignment';
+import { assignOrphans, canFillRequest, decideRecycle, decideUnload, groupCreepsByTask } from './creep_assignment';
 import { aRoom } from 'testing/builders/room_snapshot_builder';
 import { SpawnRequest } from './types';
 import { MyCreepSnapshot } from 'snapshot/types';
@@ -95,6 +95,20 @@ describe('decideRecycle', () => {
         expect(decideRecycle(near.creepsPresent[0], near)).toEqual([
             { kind: 'recycle', spawnId: near.structures[0].id, creepName: 'c' },
         ]);
+    });
+
+    test('walks home from another room', () => {
+        const home = aRoom('W1N1').withSpawn(10, 10).build();
+        const [creep] = aRoom('W3N3').withMyCreep('c', 5, 5).build().creepsPresent;
+        expect(decideRecycle(creep, home)).toEqual([{ kind: 'move', creepName: 'c', target: { x: 10, y: 10, roomName: 'W1N1' }, range: 1 }]);
+    });
+
+    test('an orphan with power brings it to storage first', () => {
+        const home = aRoom('W1N1').withStructure(STRUCTURE_STORAGE, 10, 10, { id: 'st' as Id<Structure>, store: { energy: 0, energyCapacity: 100, freeCapacity: 100 } })
+            .withMyCreep('c', 11, 11, { resources: { [RESOURCE_POWER]: 50 } }).withMyCreep('empty', 12, 12).build();
+        expect(decideUnload(home.creepsPresent[0], home)).toEqual([{ kind: 'transfer', creepName: 'c', targetId: 'st', resource: RESOURCE_POWER }]);
+        expect(decideUnload(home.creepsPresent[1], home)).toBeNull();
+        expect(decideUnload(home.creepsPresent[0], aRoom('W1N1').build())).toBeNull();
     });
 
     test('does nothing without a spawn', () => {

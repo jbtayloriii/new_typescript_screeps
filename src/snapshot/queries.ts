@@ -1,4 +1,4 @@
-import { Pos, RoomSnapshot, StructureSnapshot } from "./types";
+import { OtherResources, Pos, RoomSnapshot, StructureSnapshot } from "./types";
 
 /**
  * Chebyshev distance between two positions (the number of moves ignoring terrain), matching
@@ -32,4 +32,9 @@ export function findClosestByRange<T extends { readonly pos: Pos }>(origin: Pos,
 /** Returns my structures of the given type. */
 export function getMyStructures(room: RoomSnapshot, structureType: StructureConstant): StructureSnapshot[] {
     return room.structures.filter(s => s.structureType === structureType && s.owner === 'me');
+}
+
+/** The power held by a structure, creep, ruin or tombstone. */
+export function powerIn(holder: { readonly resources?: OtherResources } | undefined): number {
+    return holder?.resources?.[RESOURCE_POWER] ?? 0;
 }

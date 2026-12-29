@@ -15,7 +15,7 @@ import { Campaign } from "campaigns/types";
  * `memory.taskName` matches.
  */
 
-export type TaskType = 'mine' | 'haul' | 'fill' | 'upgrade' | 'build' | 'repair' | 'scout' | 'remoteMine' | 'claim' | 'loot' | 'squad' | 'campaign' | 'highwayScout' | 'processPower';
+export type TaskType = 'mine' | 'haul' | 'fill' | 'upgrade' | 'build' | 'repair' | 'scout' | 'remoteMine' | 'claim' | 'loot' | 'squad' | 'campaign' | 'highwayScout' | 'processPower' | 'powerHarvest';
 
 interface TaskMemoryBase {
     /** Unique name, e.g. "W1N1_harvest_3". Creeps refer to their task by this name. */
@@ -101,6 +101,13 @@ export interface CampaignTaskMemory extends TaskMemoryBase {
     readonly helper?: boolean;
 }
 
+/** Breaks a power bank and brings its power home. Runs a powerHarvest directive. */
+export interface PowerHarvestTaskMemory extends TaskMemoryBase {
+    readonly type: 'powerHarvest';
+    readonly targetRoom: RoomName;
+    readonly directiveId: string;
+}
+
 /** Processes the base's power into Global Power Level (see `tasks/process_power_task.ts`). */
 export interface ProcessPowerTaskMemory extends TaskMemoryBase {
     readonly type: 'processPower';
@@ -132,7 +139,8 @@ export type TaskMemory =
     | SquadTaskMemory
     | CampaignTaskMemory
     | HighwayScoutTaskMemory
-    | ProcessPowerTaskMemory;
+    | ProcessPowerTaskMemory
+    | PowerHarvestTaskMemory;
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 

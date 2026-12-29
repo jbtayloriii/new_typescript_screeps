@@ -1,7 +1,8 @@
 # Power harvesting — design
 
-Status: steps 1–3 (resources in snapshots and new intents, processing, highway scouting) are done,
-and RCL 8 bases build the power spawn and observer. Harvesting is still design.
+Status: steps 1–4 (resources in snapshots and new intents, processing, highway scouting, harvesting
+from the console) are done, and RCL 8 bases build the power spawn and observer. Creating harvests
+automatically is still design.
 
 ## Goals
 
@@ -48,10 +49,13 @@ and full-speed processing uses 50, so one bank at a time is plenty.
 | Directive | Lifetime | Created automatically when |
 | --- | --- | --- |
 | `highwayScout` | ongoing, one per base | the base is RCL 8 with a power spawn or an observer |
-| `powerHarvest` | one per bank | a known bank passes the checks below |
+| `powerHarvest` | one per bank | not yet: `cmd.powerHarvest(room)`. Later, when a known bank passes the checks below |
 
-A `powerHarvest` starts only when all of these hold. Each failed check gives a reason, shown by a
-dry run (`cmd.powerHarvest(room, { check: true })`):
+A `powerHarvest` starts only when all of these hold (`assessHarvest` in
+[highways/harvest.ts](../src/highways/harvest.ts)). `cmd.powerHarvest(room, { check: true })` shows
+the plan and every failed check without starting. `{ force: true }` starts anyway, except when it's
+impossible: no known bank or path, too little time even without a margin, nowhere to stand, or a
+base that can't spawn the healer (7,500 energy).
 
 - The bank has at least 1,500 power. Smaller ones cost too much energy per power.
 - There's time to spawn, travel and break it before it disappears, with a margin.
@@ -94,6 +98,8 @@ in reach and their banks. `cmd.highwayScout(base)` starts it by hand at any RCL.
 
 ## The squad
 
+Bodies and counts are in [highways/harvest.ts](../src/highways/harvest.ts).
+
 A creep can't melee and heal in the same tick, so the unit is a pair:
 
 | Creep | Body | Energy | Per tick |
@@ -104,33 +110,43 @@ A creep can't melee and heal in the same tick, so the unit is a pair:
 
 - **How many pairs.** One pair needs 3,334 ticks, more than twice a creep's life. Three need 1,112.
   Use up to three, limited by the open tiles next to the bank.
+- **Stations.** Each pair works at a station: a tile next to the bank for the attacker and one next
+  to it for the healer, off the bank's own neighbours where possible. Nobody stands in the only way
+  to someone else's tile, so a bank at the end of a one-tile corridor can't be harvested. Worked out
+  once, on the directive's first tick.
 - **Replacements.** Ask for another pair only while the living pairs' remaining damage (their life
-  left after the walk) won't break the bank. The same rule covers a bank with one open tile.
+  left after the walk) won't break the bank, and a station will be free when it arrives. The same
+  rules cover a bank with one open tile.
 - **Part order.** `MOVE` in front on the attacker. `MILITARY_PART_ORDER` puts `ATTACK` before
   `MOVE`, so each hit taken would lower its damage.
 - **Haulers.** One per 1,250 power.
 - **Spawning.** Three pairs cost 30,300 energy, and an RCL 8 room holds 12,900. The filler
   carries 500 a trip, so it likely needs a bigger body at RCL 8. First of a pair: below builders,
-  above remotes. Second of a pair: high (like `FORMING_SQUAD_PRIORITY`), so its partner's life
-  isn't wasted waiting.
+  above remotes. The healer comes first. Its attacker, and haulers: high, so
+  nobody's life is wasted waiting.
 
 ## Running the harvest
 
-A new `powerHarvest` task rather than another `squad` mission: the squad's states (rally, engage,
-retreat) are built for fighting.
+Built: [tasks/power_harvest_task.ts](../src/tasks/power_harvest_task.ts) runs the creeps, and
+[directives/power_harvest_phases.ts](../src/directives/power_harvest_phases.ts) moves the directive from
+`breaking` to `hauling` to done. It's its own task rather than another `squad` mission: the squad's
+states (rally, engage, retreat) are built for fighting.
 
-1. **Travel.** A pair leaves once both creeps have spawned, without waiting for other pairs. The
-   attacker waits when its healer falls behind, except on room edges.
-2. **Break.** The attacker hits only with its healer next to it, and stops while its hits are low.
+1. **Travel.** Each creep leaves as soon as it has spawned, along the saved path. Pairs don't travel
+   together: nothing is fought on the way, and the healer is just ahead of its attacker. A
+   replacement waits nearby while the old pair is still at its station.
+2. **Break.** The attacker hits only with both at their station, and stops below half its hits.
    The healer heals every tick.
 3. **Haul.** Haulers spawn so they arrive just before the bank breaks, and wait out of the pairs'
-   way. Being a little late costs little.
+   way, 5 tiles off. Being a little late costs little. The pairs go home to be recycled.
 4. **Return.** Power goes to storage. The directive ends only once no creep carries power and none
-   is left on the ground. Otherwise haulers would become orphans: they look empty to code that only
-   reads energy, and could be recycled with their cargo.
+   is left on the ground (under 100), or 3,000 ticks after the break. If its base drops the task
+   anyway (`cmd.cancel`), creeps carrying power bring it to storage before they're given other work
+   or recycled.
 
-**Other players.** If hostile fighters show up, the squad goes home and the directive is cancelled,
-unless the power is already loaded. `cmd.escort(id)` should work for a guard, since it finds creeps
+**Other players.** If hostile fighters come within 10 tiles of the bank, the directive is cancelled
+and the squad goes home. Haulers that already carry power go home with what they have, and the
+directive waits for them. `cmd.escort(id)` should work for a guard, since it finds creeps
 by directive.
 
 ## Processing
@@ -155,7 +171,7 @@ a power spawn and a storage. The tasks panel shows the power in stock and what i
 1. **Resources in snapshots and new intents.** No behavior change. ✅
 2. **Processing**: the operator and the throttle. ✅
 3. **Highway scouting**: paths, bank intel, the observer. Watch real banks before spending on them. ✅
-4. **Harvesting** from the console: `cmd.powerHarvest(room)`.
+4. **Harvesting** from the console: `cmd.powerHarvest(room)`. ✅
 5. **Automation**: automatic `powerHarvest` directives, journal events, a `power` HUD panel.
 6. Later: power creeps, boosts, fighting for contested banks.
 

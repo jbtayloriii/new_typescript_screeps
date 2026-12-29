@@ -157,8 +157,8 @@ export class RoomSnapshotBuilder {
         return this;
     }
 
-    withRuin(x: number, y: number, energy: number): this {
-        this.snapshot.ruins.push({ id: newId('ruin'), pos: this.pos(x, y), energy });
+    withRuin(x: number, y: number, energy: number, overrides: Partial<RuinSnapshot> = {}): this {
+        this.snapshot.ruins.push({ id: newId('ruin'), pos: this.pos(x, y), energy, ...overrides });
         return this;
     }
 
